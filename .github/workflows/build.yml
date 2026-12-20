@@ -57,6 +57,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check production login endpoints
+        run: node scripts/check-release-login.mjs
+
       - name: Install bundled CodeBuddy runtime dependencies
         run: npm ci --prefix src-tauri/resources/codebuddy
 
@@ -130,6 +133,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Check production login endpoints
+        run: node scripts/check-release-login.mjs
 
       - name: Install bundled CodeBuddy runtime dependencies
         run: npm ci --prefix src-tauri/resources/codebuddy
