@@ -4,18 +4,19 @@ import { currentDrama } from './dramaAssetService';
 import { patchDramaWorkflow, type DramaWorkflow } from './dramaEditorService';
 import { resolveDramaSceneDuration, resolveDramaSceneVideoPrompt } from './dramaStoryboardService';
 
+import { appendEpisodeMessage, episodeMessages } from './dramaEpisodeReport';
+
 type Message = NonNullable<DramaWorkflow['assistantMessages']>[number];
 
-function appendMessage(projectId: string, role: Message['role'], text: string) {
+function appendMessage(projectId: string, episodeId: string | undefined, role: Message['role'], text: string) {
   const { workflow } = currentDrama(projectId);
-  const message = { id: crypto.randomUUID(), role, text, createdAt: new Date().toISOString() };
-  const messages = [...(workflow.assistantMessages ?? []), message].slice(-50);
-  patchDramaWorkflow(projectId, { assistantMessages: messages });
-  return messages;
+  const assistantMessages = appendEpisodeMessage(workflow, episodeId, role, text);
+  patchDramaWorkflow(projectId, { assistantMessages });
+  return episodeMessages({ assistantMessages }, episodeId);
 }
 
 export async function askDramaAssistant(options: {
-  projectId: string; model: string; question: string; episode: string; sceneId?: string;
+  projectId: string; model: string; question: string; episode: string; episodeId?: string; sceneId?: string;
   isActive: () => boolean;
 }) {
   const { projectId, model, episode, sceneId, isActive } = options;
@@ -23,7 +24,7 @@ export async function askDramaAssistant(options: {
   if (!question || !model || !isActive()) return;
   const { input, assets, storyboard, workflow } = currentDrama(projectId);
   const shot = storyboard?.data.scenes.find(scene => scene.id === sceneId);
-  const history = appendMessage(projectId, 'user', question);
+  const history = appendMessage(projectId, options.episodeId, 'user', question);
   const prompt = [
     '你是漫剧制作工作台的剧本与素材助手。给出具体、可执行的建议，使用用户提问的语言。你只能提供文字建议，不要声称已修改项目或生成图片。',
     '剧本标题：' + (input?.data.scriptTitle ?? ''),
@@ -40,7 +41,9 @@ export async function askDramaAssistant(options: {
   if (!isActive()) return;
   if (!reply) throw new Error(i18n.t('dramaStudio.emptyAssistantReply'));
   // 从最新项目追加，保留等待回答时的剧本、模型和分镜编辑。
-  appendMessage(projectId, 'assistant', reply);
+  // 切集后仍写回原对话；已删除的集不再追加。
+  if (options.episodeId && !episodeMessages(currentDrama(projectId).workflow, options.episodeId).length) return;
+  appendMessage(projectId, options.episodeId, 'assistant', reply);
 }
 
 /** 模型整理结果里去掉 Markdown、说明文字，只留「时间段 开头」的镜头行。 */

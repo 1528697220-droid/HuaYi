@@ -102,6 +102,7 @@ export async function analyzeDramaAssets(draft: DramaScriptDraft, onProgress?: (
   const setup = [draft.setup?.trim(), detectedSetup].filter(Boolean).join('\n\n');
   const partSource = setup ? [setup, ...episodes.map((episode) => episode.text)].join('\n\n') : draft.text;
   const parts = scriptParts(partSource, 6500);
+  const duplicates: Pick<SubjectAssetItem, 'name' | 'type'>[] = [];
   const unique = new Map<string, SubjectAssetItem>();
   for (const [index, part] of parts.entries()) {
     throwIfAborted(signal);
@@ -113,6 +114,7 @@ export async function analyzeDramaAssets(draft: DramaScriptDraft, onProgress?: (
     for (const asset of parsed) {
       const key = asset.type + ':' + asset.name;
       const existing = unique.get(key);
+      if (existing) duplicates.push({ type: asset.type, name: asset.name });
       if (!existing) unique.set(key, asset);
       else if (asset.variants?.length) {
         const known = new Set(existing.variants?.map((variant) => variant.title));
@@ -120,7 +122,7 @@ export async function analyzeDramaAssets(draft: DramaScriptDraft, onProgress?: (
       }
     }
   }
-  return { assets: Array.from(unique.values()), episodes, setup };
+  return { assets: Array.from(unique.values()), episodes, setup, duplicates };
 }
 
 export async function analyzeEpisodeStoryboard(

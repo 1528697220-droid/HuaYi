@@ -146,6 +146,11 @@ export interface CustomApiModel {
   huayiRefs?: number[];
   huayiTotal?: number;
   huayiAudioNeedsVisual?: boolean;
+  /** 华艺目录声明的图片模型可选参数，避免把无关参数带给不支持的型号。 */
+  imageParams?: {
+    quality?: string[];
+    outputFormat?: string[];
+  };
   defaultGenerationMode?: CustomVideoGenerationModeId;
   defaultDurationSeconds?: number;
   minDurationSeconds?: number;
@@ -482,6 +487,16 @@ function normalizeCustomApiModels(input: CustomApiModel[] | null | undefined): C
         ? model.priceUnit
         : undefined;
       const variants = normalizeCustomApiModelVariants(model.variants);
+      const imageParams = model.imageParams && typeof model.imageParams === 'object'
+        ? {
+            ...(Array.isArray(model.imageParams.quality)
+              ? { quality: [...new Set(model.imageParams.quality.filter((value): value is string => typeof value === 'string' && Boolean(value.trim())))] }
+              : {}),
+            ...(Array.isArray(model.imageParams.outputFormat)
+              ? { outputFormat: [...new Set(model.imageParams.outputFormat.filter((value): value is string => typeof value === 'string' && Boolean(value.trim())))] }
+              : {}),
+          }
+        : undefined;
       return [{
         id,
         displayName,
@@ -492,6 +507,7 @@ function normalizeCustomApiModels(input: CustomApiModel[] | null | undefined): C
         ...(Array.isArray(model.huayiRefs) && model.huayiRefs.length === 3 && model.huayiRefs.every(n => Number.isInteger(n) && n >= 0) ? { huayiRefs: model.huayiRefs } : {}),
         ...(model.huayiTotal ? { huayiTotal: model.huayiTotal } : {}),
         ...(model.huayiAudioNeedsVisual ? { huayiAudioNeedsVisual: true } : {}),
+        ...(imageParams && (imageParams.quality?.length || imageParams.outputFormat?.length) ? { imageParams } : {}),
         defaultGenerationMode: normalizeCustomVideoGenerationModeId(
           model.defaultGenerationMode,
           generationModes[0]
@@ -925,7 +941,7 @@ export const useSettingsStore = create<SettingsState>()(
     },
     {
       name: 'settings-storage',
-      version: 14,
+      version: 15,
       onRehydrateStorage: () => {
         return (_state, error) => {
           if (error) {
@@ -938,7 +954,7 @@ export const useSettingsStore = create<SettingsState>()(
           });
         };
       },
-      migrate: (persistedState: unknown, previousVersion: number) => {
+      migrate: (persistedState: unknown) => {
         const state = (persistedState ?? {}) as {
           apiKey?: string;
           apiKeys?: ProviderApiKeys;
@@ -970,12 +986,15 @@ export const useSettingsStore = create<SettingsState>()(
           accentColor?: string;
         };
 
-        // v13 只有用户手填的密钥带有标记，旧版自动填入的登录凭证不能继续用于计费。
-        const customApiProviders = normalizeCustomApiProviders(state.customApiProviders?.map(provider =>
-          previousVersion < 14 && provider.id === 'custom-huayi' && !provider.huayiKeyOwner ? { ...provider, apiKey: '' } : provider
-        ));
         const normalizedApiKeys = normalizeApiKeys(state.apiKeys);
-        delete normalizedApiKeys['custom-huayi'];
+        // API Key 属于用户在本机配置的供应商设置，应用升级时保留原值。
+        // 兼容早期将华艺 Key 单独写入 apiKeys 的版本，并迁移到供应商配置。
+        const customApiProviders = normalizeCustomApiProviders(state.customApiProviders?.map(provider =>
+          provider.id === 'custom-huayi' && !normalizeApiKey(provider.apiKey || '')
+            && normalizedApiKeys['custom-huayi']
+            ? { ...provider, apiKey: normalizedApiKeys['custom-huayi'] }
+            : provider
+        ));
         const martProvider = customApiProviders.find((provider) =>
           /(?:^|[-_ ])(?:mart|apimart|api-mart)(?:$|[-_ ])/i.test(`${provider.id} ${provider.name}`)
         );

@@ -1,3 +1,4 @@
+import { isScriptInputNode } from '@/features/canvas/domain/canvasNodes';
 import { create } from 'zustand';
 import { createProjectSaveQueue } from './projectSaveQueue';
 import { v4 as uuidv4 } from 'uuid';
@@ -106,6 +107,7 @@ function clearLastOpenProjectId(projectId?: string): void {
 }
 
 export interface ProjectSummary {
+  isDrama?: boolean;
   id: string;
   name: string;
   createdAt: number;
@@ -521,6 +523,10 @@ function extractImagePoolFromHistoryJson(historyJson: string): string[] {
   return parsed.filter((item): item is string => typeof item === 'string');
 }
 
+function hasDramaWorkflow(project: Project): boolean {
+  return project.canvases.some(canvas => canvas.nodes.some(node => isScriptInputNode(node) && !!node.data.dramaWorkflow));
+}
+
 function toProjectSummary(record: ProjectSummaryRecord): ProjectSummary {
   return {
     id: record.id,
@@ -528,6 +534,7 @@ function toProjectSummary(record: ProjectSummaryRecord): ProjectSummary {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     nodeCount: record.nodeCount,
+    isDrama: record.isDrama,
   };
 }
 
@@ -543,6 +550,7 @@ function toProjectRecord(project: Project): ProjectRecord {
     createdAt: encodedProject.createdAt,
     updatedAt: encodedProject.updatedAt,
     nodeCount: encodedProject.nodeCount,
+    isDrama: hasDramaWorkflow(project),
     nodesJson: JSON.stringify(persistedNodes),
     edgesJson: JSON.stringify(encodedProject.edges),
     viewportJson: encodeViewports(project),
@@ -850,7 +858,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     };
 
     set((state) => ({
-      projects: [{ ...project }, ...state.projects],
+      projects: [{ ...project, isDrama: hasDramaWorkflow(project) }, ...state.projects],
       currentProjectId: id,
       currentProject: project,
       isOpeningProject: false,
@@ -891,7 +899,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     };
 
     set((state) => ({
-      projects: [{ ...project }, ...state.projects],
+      projects: [{ ...project, isDrama: hasDramaWorkflow(project) }, ...state.projects],
       currentProjectId: id,
       currentProject: project,
       isOpeningProject: false,
@@ -980,6 +988,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
             createdAt: project.createdAt,
             updatedAt: project.updatedAt,
             nodeCount: project.nodeCount,
+            isDrama: hasDramaWorkflow(project),
           }),
         }));
       } catch (error) {
@@ -1030,6 +1039,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       }),
     }));
     persistProject(nextProject, { immediate: true });
@@ -1074,6 +1084,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       }),
     }));
     persistProject(nextProject, { immediate: true });
@@ -1138,6 +1149,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       }),
     }));
     persistProject(nextProject, { immediate: true });
@@ -1178,6 +1190,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       };
     }
 
@@ -1246,6 +1259,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       }),
     }));
     persistProject(nextProject, options);
@@ -1269,6 +1283,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
         createdAt: nextProject.createdAt,
         updatedAt: nextProject.updatedAt,
         nodeCount: nextProject.nodeCount,
+        isDrama: hasDramaWorkflow(nextProject),
       }),
     }));
     persistProject(nextProject);

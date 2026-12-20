@@ -1,3 +1,4 @@
+import { episodeMessages } from './dramaEpisodeReport';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Copy, MessageSquareText, Plus, RefreshCw, Replace, Send } from 'lucide-react';
@@ -13,6 +14,7 @@ interface Props {
   projectId: string;
   workflow: DramaWorkflow;
   episode: string;
+  episodeId?: string;
   scenes: StoryboardPromptSceneItem[];
   models: ProviderModelOption[];
   initialModel: string;
@@ -21,7 +23,7 @@ interface Props {
   busy: boolean;
 }
 
-export function DramaAssistant({ projectId, workflow, episode, scenes, models, initialModel, isActive, onRegenerate, busy }: Props) {
+export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes, models, initialModel, isActive, onRegenerate, busy }: Props) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
@@ -33,14 +35,19 @@ export function DramaAssistant({ projectId, workflow, episode, scenes, models, i
   const sending = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const model = models.find(item => item.id === (workflow.assistantModel || initialModel))?.id || models[0]?.id || '';
-  const messages = workflow.assistantMessages ?? [];
+  const messages = episodeMessages(workflow, episodeId);
   const lastMessageId = messages[messages.length - 1]?.id;
   const index = Math.max(0, scenes.findIndex(scene => scene.id === targetId));
   const target = scenes[index];
   const title = target ? '#' + (index + 1) + ' ' + target.title : '';
 
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (log.current) {
+      const last = log.current.lastElementChild;
+      log.current.scrollTop = last && messages[messages.length - 1]?.report
+        ? log.current.scrollTop + last.getBoundingClientRect().top - log.current.getBoundingClientRect().top - 8
+        : log.current.scrollHeight;
+    }
   }, [lastMessageId, expanded]);
   useEffect(() => {
     if (!notice) return;
@@ -56,7 +63,7 @@ export function DramaAssistant({ projectId, workflow, episode, scenes, models, i
     setError('');
     setDraft('');
     try {
-      await askDramaAssistant({ projectId, model, question, episode, sceneId: target?.id, isActive });
+      await askDramaAssistant({ projectId, model, question, episode, episodeId, sceneId: target?.id, isActive });
     } catch (cause) {
       if (isActive()) {
         setDraft(question);
@@ -114,7 +121,7 @@ export function DramaAssistant({ projectId, workflow, episode, scenes, models, i
           <p className="mb-1 text-[11px] text-text-muted">{t(message.role === 'user' ? 'dramaStudio.you' : 'dramaStudio.assistantTitle')}</p>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
           {message.role === 'assistant' && <div className="mt-2 flex flex-wrap gap-1 border-t border-border-dark pt-2">
-            {target && <>
+            {target && !message.report && <>
               <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'replace')}>
                 <Replace size={11} />{t(applying?.id === message.id && applying.mode === 'replace' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyReplace')}</button>
               <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'append')}>

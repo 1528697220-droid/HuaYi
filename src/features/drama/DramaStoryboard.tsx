@@ -22,7 +22,7 @@ import { findAvailableMediaModel } from '@/features/canvas/models';
 import { addDramaStoryboardScene, restoreDramaAnalysis, restoreDramaSceneImage, restoreDramaSceneVideo, resolveDramaSceneVideoPrompt } from './dramaStoryboardService';
 import { resolveSceneVideo, resolveVideoOptions, sceneModelPatch, sceneVideoRatioPatch, sceneVideoSizePatch, type SceneVideoRequest } from './dramaSceneVideoSettings';
 import { getDramaWorkflowNodes, updateDramaNodes } from './dramaEditorService';
-import { DRAMA_STORYBOARD_RULE_PRESETS, matchDramaStoryboardRulePreset, resolveDramaStoryboardRule } from './dramaStoryboardRule';
+import { DRAMA_STORYBOARD_RULE_PRESETS, matchDramaStoryboardRulePreset } from './dramaStoryboardRule';
 import { editableVideoPrompt, patchScene as saveScenePatch } from './dramaStoryboardService';
 import { editVideoText } from './dramaDialogue';
 import { checkVideoTiming, resolveDurationBounds, videoFrameIssue } from './dramaTimeline';
@@ -250,14 +250,15 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
     const ignoresSelection = videoModel?.providerId === 'jik' && selectedMode === 'text_to_video' && inputs.hasSelection;
     return [scene.id, { ...settings, inputs, ignoresSelection }];
   })), [visible, assets, defaults, videoModels, fallbackModes]);
-  const resolved = resolveDramaStoryboardRule(storyboardRule);
-  const ruleText = storyboardRule?.trim() === resolved ? storyboardRule : resolved;
-  const savedIndex = presetSettings.items.findIndex(item => item.rule === resolved);
-  const rulePresetId = savedIndex < 0 ? matchDramaStoryboardRulePreset(resolved) : `saved-${savedIndex}`;
+  const builtin = matchDramaStoryboardRulePreset(storyboardRule);
+  const ruleText = builtin === 'custom' ? storyboardRule ?? '' : '';
+  const savedIndex = builtin === 'custom' ? presetSettings.items.findIndex(item => item.rule === ruleText.trim()) : -1;
+  const rulePresetId = savedIndex < 0 ? builtin : `saved-${savedIndex}`;
   const [presetName, setPresetName] = useState('');
   const [ruleOpen, setRuleOpen] = useState(false);
   /** 选「自定义」后编辑中的规则文本；null 表示未进入自定义 */
   const [customRule, setCustomRule] = useState<string | null>(null);
+  const canEditRule = customRule !== null || builtin === 'custom';
   const [imagePicks, setImagePicks] = useState<string[]>([]);
   const [videoPicks, setVideoPicks] = useState<string[]>([]);
   const [pickerFor, setPickerFor] = useState('');
@@ -380,6 +381,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
           onChange={(event) => {
             const preset = DRAMA_STORYBOARD_RULE_PRESETS.find((item) => item.id === event.target.value);
             if (preset) {
+              setRuleOpen(false);
               setCustomRule(null);
               onStoryboardRule(preset.id === 'default' ? '' : preset.rule);
             } else if (event.target.value.startsWith('saved-')) {
@@ -395,13 +397,12 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
           {presetSettings.items.map((item, index) => <option key={item.name} value={`saved-${index}`}>{item.name}</option>)}
           <option value="custom">{t('dramaStudio.presetCustom')}</option>
         </UiSelect></div>
-        <span className="text-[11px] text-text-muted">{t('dramaStudio.storyboardRuleHint')}</span>
-        <UiButton size="sm" className="ml-auto gap-1" disabled={busy} onClick={() => setRuleOpen((value) => !value)}>
+        {canEditRule && <UiButton size="sm" className="ml-auto gap-1" disabled={busy} onClick={() => setRuleOpen((value) => !value)}>
           {ruleOpen ? t('dramaStudio.collapseRule') : t('dramaStudio.editRule')}
           <ChevronDown className={`h-3 w-3 transition-transform ${ruleOpen ? 'rotate-180' : ''}`} />
-        </UiButton>
+        </UiButton>}
       </div>
-      {ruleOpen && <>
+      {canEditRule && ruleOpen && <>
         <UiTextArea rows={14} className="mt-3 text-[11px] leading-5" value={customRule ?? ruleText} disabled={busy}
           placeholder={t('dramaStudio.storyboardRulePlaceholder')}
           aria-label={t('dramaStudio.storyboardRule')}
@@ -416,7 +417,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
             || (customRule !== null ? !customRule.trim() : rulePresetId !== 'custom')
             || presetSettings.items.some(item => item.name === presetName.trim())}
             onClick={() => {
-              const rule = customRule !== null ? customRule.trim() : resolved;
+              const rule = (customRule ?? ruleText).trim();
               presetSettings.save([...presetSettings.items, { name: presetName.trim(), rule }]);
               setPresetName('');
               if (customRule !== null) {

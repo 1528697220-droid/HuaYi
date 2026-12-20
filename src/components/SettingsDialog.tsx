@@ -17,7 +17,6 @@ import {
   type CanvasEdgeRoutingMode,
 } from '@/stores/settingsStore';
 import { DEFAULT_PROMPT_PRESET_GROUPS } from '@/features/canvas/imagePromptPresets';
-import { DEFAULT_STORYBOARD_PROMPT_RULE, DEFAULT_VIDEO_PROMPT_RULE } from '@/features/canvas/nodes/storyboardPromptUtils';
 import { UiCheckbox, UiSelect } from '@/components/ui';
 import { UI_CONTENT_OVERLAY_INSET_CLASS, UI_DIALOG_TRANSITION_MS } from '@/components/ui/motion';
 import { useDialogTransition } from '@/components/ui/useDialogTransition';
@@ -951,7 +950,6 @@ export function SettingsDialog({
     providerEnabled,
     customApiProviders,
     downloadPresetPaths,
-    aiWorkflowRules,
     imagePromptPresetOverrides,
     useUploadFilenameAsNodeTitle,
     ignoreAtTagWhenCopyingAndGenerating,
@@ -965,7 +963,6 @@ export function SettingsDialog({
     setProviderEnabled,
     setCustomApiProviders,
     setDownloadPresetPaths,
-    setAiWorkflowRule,
     setImagePromptPresetOverrides,
     setUseUploadFilenameAsNodeTitle,
     setIgnoreAtTagWhenCopyingAndGenerating,
@@ -987,16 +984,6 @@ export function SettingsDialog({
   const [localCustomProviders, setLocalCustomProviders] = useState<CustomApiProvider[]>(customApiProviders);
   const [localDownloadPathInput, setLocalDownloadPathInput] = useState('');
   const [localDownloadPresetPaths, setLocalDownloadPresetPaths] = useState(downloadPresetPaths);
-  const [localStoryboardPromptRule, setLocalStoryboardPromptRule] = useState(
-    aiWorkflowRules.storyboardPrompt?.trim()
-      ? aiWorkflowRules.storyboardPrompt
-      : DEFAULT_STORYBOARD_PROMPT_RULE
-  );
-  const [localVideoPromptRule, setLocalVideoPromptRule] = useState(
-    aiWorkflowRules.videoPrompt?.trim()
-      ? aiWorkflowRules.videoPrompt
-      : DEFAULT_VIDEO_PROMPT_RULE
-  );
   const [localImagePromptPresetOverrides, setLocalImagePromptPresetOverrides] =
     useState<ImagePromptPresetOverrides>(imagePromptPresetOverrides);
   const [localUseUploadFilenameAsNodeTitle, setLocalUseUploadFilenameAsNodeTitle] = useState(
@@ -1041,10 +1028,6 @@ export function SettingsDialog({
   const [accountSaving, setAccountSaving] = useState<'profile' | 'password' | 'recovery' | 'logout' | ''>('');
   const [collapsedPresetGroups, setCollapsedPresetGroups] = useState<Record<string, boolean>>({});
   const [collapsedPresetItems, setCollapsedPresetItems] = useState<Record<string, boolean>>({});
-  const [collapsedWorkflowRules, setCollapsedWorkflowRules] = useState<Record<string, boolean>>({
-    storyboardPrompt: false,
-    videoPrompt: false,
-  });
   const inlineProviderSave = useRef<CustomApiProvider[] | null>(null);
   const [dreaminaStatus, setDreaminaStatus] = useState<DreaminaCliStatus | null>(null);
   const [dreaminaBusy, setDreaminaBusy] = useState<'' | 'status' | 'install' | 'login' | 'logout'>('');
@@ -1091,16 +1074,6 @@ export function SettingsDialog({
     setLocalProviderEnabled(providerEnabled);
     setLocalCustomProviders(customApiProviders.map(ensureDefaultCustomProviderModels));
     setLocalDownloadPresetPaths(downloadPresetPaths);
-    setLocalStoryboardPromptRule(
-      aiWorkflowRules.storyboardPrompt?.trim()
-        ? aiWorkflowRules.storyboardPrompt
-        : DEFAULT_STORYBOARD_PROMPT_RULE
-    );
-    setLocalVideoPromptRule(
-      aiWorkflowRules.videoPrompt?.trim()
-        ? aiWorkflowRules.videoPrompt
-        : DEFAULT_VIDEO_PROMPT_RULE
-    );
     setLocalImagePromptPresetOverrides(
       resolveActiveImagePromptPresetOverrides(imagePromptPresetOverrides)
     );
@@ -1122,10 +1095,6 @@ export function SettingsDialog({
     setAccountFeedback('');
     setAccountError('');
     setAccountSaving('');
-    setCollapsedWorkflowRules({
-      storyboardPrompt: false,
-      videoPrompt: false,
-    });
     setCollapsedPresetGroups({});
     setCollapsedPresetItems({});
     setLocalDownloadPathInput('');
@@ -1138,7 +1107,6 @@ export function SettingsDialog({
     providerEnabled,
     customApiProviders,
     downloadPresetPaths,
-    aiWorkflowRules,
     imagePromptPresetOverrides,
     useUploadFilenameAsNodeTitle,
     ignoreAtTagWhenCopyingAndGenerating,
@@ -1441,8 +1409,6 @@ export function SettingsDialog({
     });
     setCustomApiProviders(localCustomProviders.map(ensureDefaultCustomProviderModels));
     setDownloadPresetPaths(localDownloadPresetPaths);
-    setAiWorkflowRule('storyboardPrompt', localStoryboardPromptRule);
-    setAiWorkflowRule('videoPrompt', localVideoPromptRule);
     setImagePromptPresetOverrides(localImagePromptPresetOverrides);
     setUseUploadFilenameAsNodeTitle(localUseUploadFilenameAsNodeTitle);
     setIgnoreAtTagWhenCopyingAndGenerating(localIgnoreAtTagWhenCopyingAndGenerating);
@@ -1464,8 +1430,6 @@ export function SettingsDialog({
     localCustomProviders,
     applyBuiltinProviderModelSelections,
     localDownloadPresetPaths,
-    localStoryboardPromptRule,
-    localVideoPromptRule,
     localImagePromptPresetOverrides,
     localUseUploadFilenameAsNodeTitle,
     localIgnoreAtTagWhenCopyingAndGenerating,
@@ -1479,7 +1443,6 @@ export function SettingsDialog({
     setProviderEnabled,
     setCustomApiProviders,
     setDownloadPresetPaths,
-    setAiWorkflowRule,
     setImagePromptPresetOverrides,
     setUseUploadFilenameAsNodeTitle,
     setIgnoreAtTagWhenCopyingAndGenerating,
@@ -3668,74 +3631,6 @@ export function SettingsDialog({
                 </div>
 
                 <div className="ui-scrollbar flex-1 space-y-4 overflow-y-auto bg-[#0b0c10] p-6">
-                  <div className="space-y-3">
-                    <div className="rounded-lg border border-border-dark bg-[#101116] p-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-text-dark"
-                          onClick={() => setCollapsedWorkflowRules((previous) => ({
-                            ...previous,
-                            storyboardPrompt: !(previous.storyboardPrompt ?? false),
-                          }))}
-                        >
-                          <span className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/[0.06] text-xs text-white/70">
-                            {collapsedWorkflowRules.storyboardPrompt ? '+' : '-'}
-                          </span>
-                          分镜提示词规则
-                        </button>
-                        <button
-                          type="button"
-                          className="shrink-0 rounded border border-border-dark bg-surface-dark px-3 py-1.5 text-xs text-text-dark transition-colors hover:bg-bg-dark"
-                          onClick={() => setLocalStoryboardPromptRule(DEFAULT_STORYBOARD_PROMPT_RULE)}
-                        >
-                          恢复默认
-                        </button>
-                      </div>
-                      {!collapsedWorkflowRules.storyboardPrompt ? (
-                        <textarea
-                          value={localStoryboardPromptRule}
-                          onChange={(event) => setLocalStoryboardPromptRule(event.target.value)}
-                          rows={9}
-                          className="mt-3 w-full resize-y rounded-lg border border-white/10 bg-[#0d0e12] px-2.5 py-2 text-xs leading-relaxed text-white outline-none placeholder:text-white/25 focus:border-accent/70 [color-scheme:dark]"
-                        />
-                      ) : null}
-                    </div>
-
-                    <div className="rounded-lg border border-border-dark bg-[#101116] p-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-text-dark"
-                          onClick={() => setCollapsedWorkflowRules((previous) => ({
-                            ...previous,
-                            videoPrompt: !(previous.videoPrompt ?? false),
-                          }))}
-                        >
-                          <span className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/[0.06] text-xs text-white/70">
-                            {collapsedWorkflowRules.videoPrompt ? '+' : '-'}
-                          </span>
-                          视频提示词规则
-                        </button>
-                        <button
-                          type="button"
-                          className="shrink-0 rounded border border-border-dark bg-surface-dark px-3 py-1.5 text-xs text-text-dark transition-colors hover:bg-bg-dark"
-                          onClick={() => setLocalVideoPromptRule(DEFAULT_VIDEO_PROMPT_RULE)}
-                        >
-                          恢复默认
-                        </button>
-                      </div>
-                      {!collapsedWorkflowRules.videoPrompt ? (
-                        <textarea
-                          value={localVideoPromptRule}
-                          onChange={(event) => setLocalVideoPromptRule(event.target.value)}
-                          rows={7}
-                          className="mt-3 w-full resize-y rounded-lg border border-white/10 bg-[#0d0e12] px-2.5 py-2 text-xs leading-relaxed text-white outline-none placeholder:text-white/25 focus:border-accent/70 [color-scheme:dark]"
-                        />
-                      ) : null}
-                    </div>
-                  </div>
-
                   <div className="rounded-lg border border-border-dark bg-[#101116] p-4">
                     <div className="mb-4 flex items-start justify-between gap-3">
                       <div>

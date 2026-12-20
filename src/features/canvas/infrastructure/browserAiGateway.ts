@@ -2390,7 +2390,15 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
             ? `${baseUrl}/images/edits`
             : `${baseUrl}${getDefaultEndpointPath(mediaType, interfaceTemplate)}`;
   const body = huayi && mediaType === 'image'
-    ? { model, prompt: payload.prompt, size: payload.aspectRatio, images: referenceImages, n: 1 }
+    ? {
+        model,
+        prompt: payload.prompt,
+        size: payload.aspectRatio,
+        images: referenceImages,
+        n: 1,
+        ...(getStringExtraParam(payload.extraParams, 'quality') ? { quality: getStringExtraParam(payload.extraParams, 'quality') } : {}),
+        ...(getStringExtraParam(payload.extraParams, 'output_format') ? { output_format: getStringExtraParam(payload.extraParams, 'output_format') } : {}),
+      }
     : huayi && mediaType === 'video'
       ? { model, prompt: payload.prompt, resolution: payload.size, ratio: payload.aspectRatio,
           seconds: payload.extraParams?.duration_seconds ?? payload.extraParams?.duration,
@@ -2514,7 +2522,10 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
   const firstImage = value.data?.[0];
   const b64Json = firstImage?.b64_json?.trim();
   if (b64Json) {
-    return `data:image/png;base64,${b64Json}`;
+    if (b64Json.startsWith('data:image/')) return b64Json;
+    const type = b64Json.startsWith('/9j/') ? 'jpeg' : b64Json.startsWith('UklGR') ? 'webp'
+      : b64Json.startsWith('R0lGOD') ? 'gif' : 'png';
+    return 'data:image/' + type + ';base64,' + b64Json;
   }
 
   const imageUrl = firstImage?.url?.trim();

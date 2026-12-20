@@ -33,6 +33,15 @@ export function imageQualityVariant(model: ImageModelDefinition) {
 }
 
 export function normalizeImageQuality(model: ImageModelDefinition, params: Params) {
+  if (model.providerId === 'custom-huayi') {
+    const result = { ...params };
+    for (const key of ['quality', 'output_format']) {
+      const field = model.extraParamsSchema?.find(item => item.key === key);
+      if (field) result[key] = qualityValue(field, params[key]);
+      else delete result[key];
+    }
+    return result;
+  }
   if (model.providerId.startsWith('custom-')) return params;
   const result = { ...params };
   const quality = imageQuality(model, params);

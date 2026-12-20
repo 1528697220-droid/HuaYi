@@ -141,6 +141,7 @@ const DEFAULT_CUSTOM_RESOLUTIONS = [
 interface CustomModelPreset {
   huayiRatios?: string[];
   huayiRefs?: number[];
+  imageParams?: { quality?: string[]; outputFormat?: string[] };
   model: string;
   displayName: string;
   requestModel?: string;
@@ -529,6 +530,7 @@ function mergeCustomPresets(
         variants: model.variants,
         huayiRatios: provider.id === 'custom-huayi' ? model.huayiRatios : undefined,
         huayiRefs: provider.id === 'custom-huayi' ? model.huayiRefs : undefined,
+        imageParams: provider.id === 'custom-huayi' ? model.imageParams : undefined,
       };
     });
   const userModelPresets = providerModelPresets.filter((preset) => Boolean(preset.requestModel));
@@ -594,6 +596,27 @@ function buildCustomImageModelForProvider(
   // A matching model name does not establish the custom endpoint's quality contract.
   const inheritedDefaults = resolveCustomTemplateDefaults(provider, preset, imageTemplate);
   delete inheritedDefaults.quality;
+  const huayiExtraParamsSchema: ExtraParamDefinition[] = [
+    ...(preset.imageParams?.quality?.length ? [{
+      key: 'quality',
+      label: 'Quality',
+      labelKey: 'modelParams.quality',
+      type: 'enum' as const,
+      defaultValue: preset.imageParams.quality.includes('auto') ? 'auto' : preset.imageParams.quality[0],
+      options: preset.imageParams.quality.map(value => ({ value, label: value, labelKey: `modelParams.levels.${value}` })),
+    }] : []),
+    ...(preset.imageParams?.outputFormat?.length ? [{
+      key: 'output_format',
+      label: 'Output format',
+      labelKey: 'modelParams.outputFormat',
+      type: 'enum' as const,
+      defaultValue: preset.imageParams.outputFormat.includes('png') ? 'png' : preset.imageParams.outputFormat[0],
+      options: preset.imageParams.outputFormat.map(value => ({ value, label: value.toUpperCase() })),
+    }] : []),
+  ];
+  const extraParamsSchema = provider.id === 'custom-huayi'
+    ? huayiExtraParamsSchema
+    : resolveCustomExtraParamsSchema(provider, preset, imageTemplate)?.filter(item => item.key !== 'quality') ?? [];
   const familyDefault = preferredFamilyVariant(family, 'image');
   const callRequest = (resolution?: string) => {
     // 没传分辨率（部分调用点只问「这模型叫什么」）时用默认档，避免退到最低档改变默认出图规格。
@@ -617,6 +640,9 @@ function buildCustomImageModelForProvider(
     resolveResolutions: family ? undefined : imageTemplate?.resolveResolutions,
     defaultExtraParams: {
       ...inheritedDefaults,
+      ...Object.fromEntries(huayiExtraParamsSchema
+        .filter(item => item.defaultValue !== undefined)
+        .map(item => [item.key, item.defaultValue])),
       custom_provider_base_url: provider.baseUrl,
       custom_provider_api_key: provider.apiKey,
       custom_provider_protocol: provider.protocol,
@@ -626,9 +652,7 @@ function buildCustomImageModelForProvider(
       // 由 resolveRequest({ resolution }) 决定，运行时以它为准（见 buildProviderRuntimeExtraParams）。
       ...(family ? {} : { custom_provider_request_model: requestModel }),
     },
-    extraParamsSchema: family
-      ? undefined
-      : resolveCustomExtraParamsSchema(provider, preset, imageTemplate)?.filter(item => item.key !== 'quality'),
+    extraParamsSchema: extraParamsSchema.length ? extraParamsSchema : undefined,
     // 内置「华艺 API」带本站售价，第三方自定义供应商没有价格（undefined 即不显示）。
     pricing: resolveCustomPresetPricing(preset),
     resolveRequest: ({ resolution }) => ({

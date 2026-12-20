@@ -1,3 +1,4 @@
+import { appendEpisodeMessage, assetReport } from './dramaEpisodeReport';
 import i18n from '@/i18n';
 import { dramaAssetId } from './dramaShotSubjects';
 import { linkEpisodeRoles, reviewEpisodeRoles } from './dramaRoleReview';
@@ -255,6 +256,8 @@ export function syncDramaSegments(projectId: string, episodes: { id: string; tit
           dramaWorkflow: {
             ...workflow, scriptEpisodes: episodes, activeScriptEpisodeId: options.activeId,
             setupScript,
+            episodeAnalysis: removed ? workflow.episodeAnalysis?.filter(r => r.episodeId !== removed) : workflow.episodeAnalysis,
+            assistantMessages: removed ? workflow.assistantMessages?.filter(m => m.episodeId !== removed) : workflow.assistantMessages,
             composeJobs: removed ? workflow.composeJobs?.filter((job) => job.episodeId !== removed) : workflow.composeJobs,
           },
         } };
@@ -274,7 +277,8 @@ export function syncDramaSegments(projectId: string, episodes: { id: string; tit
 }
 
 /** 只在本集追加新角色的引用。手动补建和单集分析共享去重及写入逻辑。 */
-function appendEpisodeAssets(projectId: string, segmentId: string, incoming: SubjectAssetItem[], repair?: string[]) {
+function appendEpisodeAssets(projectId: string, segmentId: string, incoming: SubjectAssetItem[], repair?: string[],
+  duplicates: Pick<SubjectAssetItem, 'type' | 'name'>[] = []) {
   let added = 0;
   let skipped = 0;
   let linked = 0;
@@ -295,10 +299,18 @@ function appendEpisodeAssets(projectId: string, segmentId: string, incoming: Sub
         if (!existing) incoming.push({ name, type: 'role', desc: name, prompt: i18n.t('dramaStudio.roleReview.prompt', { name }) });
       }
     }
+    const inserted: SubjectAssetItem[] = [];
+    const existing: SubjectAssetItem[] = [];
+    const unnamed: SubjectAssetItem[] = [];
+    const seen = new Set<string>();
     for (const asset of incoming) {
       const name = asset.name.trim().replace(/^@+/, '');
       const key = `${asset.type}:${name}`;
-      if (!name || keys.has(key)) { skipped += 1; continue; }
+      if (!name) { unnamed.push(asset); continue; }
+      if (seen.has(key)) { duplicates.push({ name, type: asset.type }); continue; }
+      seen.add(key);
+      if (keys.has(key)) { existing.push({ ...asset, name }); continue; }
+      inserted.push({ ...asset, name });
       keys.add(key);
       assetsList.push({ ...asset, name, id: crypto.randomUUID(),
         promptBaseline: !repair && asset.prompt.trim() ? { prompt: asset.prompt, createdAt: new Date().toISOString() } : undefined });
@@ -307,8 +319,14 @@ function appendEpisodeAssets(projectId: string, segmentId: string, incoming: Sub
     }
     const nextScenes = linkEpisodeRoles(scenes, segmentId, assetsList, names);
     linked = nextScenes.filter((scene, i) => scene !== scenes[i]).length;
-    if (!added && !linked) return nodes;
+    skipped = existing.length + duplicates.length + unnamed.length;
+    if (repair && !added && !linked) return nodes;
     return nodes.map((node): CanvasNode => {
+      if (!repair && node.id === targets.input?.id && isScriptInputNode(node) && node.data.dramaWorkflow) {
+        const workflow = node.data.dramaWorkflow;
+        const report = assetReport(workflow, segmentId, episode.title, inserted, existing, duplicates, unnamed, linked);
+        return { ...node, data: { ...node.data, dramaWorkflow: { ...workflow, ...report, analyzedAt: new Date().toISOString() } } };
+      }
       if (linked && node.id === targets.storyboard?.id && isStoryboardPromptNode(node)) {
         return { ...node, data: { ...node.data, scenes: nextScenes } };
       }
@@ -330,7 +348,7 @@ export async function analyzeDramaEpisodeAssets(projectId: string,
 ) {
   const result = await analyzeDramaAssets(draft, onProgress);
   if (!isActive()) return { added: 0, skipped: 0 };
-  return appendEpisodeAssets(projectId, draft.episodeId, result.assets);
+  return appendEpisodeAssets(projectId, draft.episodeId, result.assets, undefined, result.duplicates);
 }
 
 export async function analyzeProjectStoryboard(projectId: string, episodeIds: string[], model: string,
@@ -355,6 +373,17 @@ export async function analyzeProjectStoryboard(projectId: string, episodeIds: st
     if (!isActive()) return;
     if (!scenes.length) throw new Error(i18n.t('dramaStudio.emptyEpisode', { title: episode.title }));
     updateDramaNodes(projectId, (nodes) => nodes.map((node) => {
+      if (node.id === input?.id && isScriptInputNode(node) && node.data.dramaWorkflow) {
+        const current = node.data.dramaWorkflow;
+        const archived = storyboard.data.scenes.filter(s => s.segmentId === episode.id).length;
+        const text = [
+          i18n.t('dramaStudio.reportShots', { title: episode.title, count: scenes.length }),
+          ...scenes.map((s, index) => '#' + (index + 1) + ' ' + [s.title, s.duration].filter(Boolean).join(' · ')),
+          archived ? i18n.t('dramaStudio.reportArchived', { count: archived }) : '',
+        ].filter(Boolean).join('\n');
+        return { ...node, data: { ...node.data, dramaWorkflow: { ...current,
+          assistantMessages: appendEpisodeMessage(current, episode.id, 'assistant', text, true) } } };
+      }
       if (node.id !== storyboard.id || !isStoryboardPromptNode(node)) return node;
       // 分析出的提示词留一份底稿，后续手动改动不会被当成「分析结果」
       const stamped = scenes.map((scene) => ({ ...scene,

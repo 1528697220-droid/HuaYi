@@ -190,6 +190,7 @@ export function buildHuayiProviderModels(source: HuayiModelSnapshot[]): CustomAp
         requestModel: family.familyId,
         mediaType: 'image',
         huayiRatios: representative.sizes ?? representative.ratios,
+        imageParams: representative.imageParams,
         huayiRefs: representative.refs ?? [
           representative.id === 'MF-NanoBanana-2.1-HD' || representative.raw?.startsWith('nano-banana') ? 14
             : representative.raw?.includes('seedream') ? 10 : representative.provider === 'pear' ? 16 : 0, 0, 0,

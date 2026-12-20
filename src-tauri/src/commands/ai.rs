@@ -4077,7 +4077,10 @@ fn data_url_from_b64_json(value: &str) -> Option<String> {
     if trimmed.starts_with("data:image/") {
         return Some(trimmed.to_string());
     }
-    Some(format!("data:image/png;base64,{}", trimmed))
+    use base64::Engine;
+    let header = trimmed.get(..16).and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok());
+    let mime = header.as_deref().and_then(sniff_image_mime).unwrap_or("image/png");
+    Some(format!("data:{};base64,{}", mime, trimmed))
 }
 
 fn find_first_image_output(value: &Value) -> Option<String> {
@@ -6478,6 +6481,14 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
             "model": request_model, "prompt": request.prompt, "size": request.aspect_ratio,
             "n": 1, "images": reference_images
         });
+        let quality = string_extra_param(request.extra_params.as_ref(), "quality");
+        if !quality.is_empty() {
+            body["quality"] = Value::String(quality);
+        }
+        let output_format = string_extra_param(request.extra_params.as_ref(), "output_format");
+        if !output_format.is_empty() {
+            body["output_format"] = Value::String(output_format);
+        }
     } else if huayi && media_type == "video" {
         body = serde_json::json!({
             "model": request_model, "prompt": request.prompt, "ratio": request.aspect_ratio,

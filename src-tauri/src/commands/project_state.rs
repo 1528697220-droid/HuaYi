@@ -14,6 +14,7 @@ pub struct ProjectSummaryRecord {
     pub created_at: i64,
     pub updated_at: i64,
     pub node_count: i64,
+    pub is_drama: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,6 +25,7 @@ pub struct ProjectRecord {
     pub created_at: i64,
     pub updated_at: i64,
     pub node_count: i64,
+    pub is_drama: Option<bool>,
     pub nodes_json: String,
     pub edges_json: String,
     pub viewport_json: String,
@@ -51,6 +53,7 @@ fn ensure_projects_table(conn: &Connection) -> Result<(), String> {
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL,
           node_count INTEGER NOT NULL DEFAULT 0,
+          is_drama INTEGER,
           nodes_json TEXT NOT NULL,
           edges_json TEXT NOT NULL,
           viewport_json TEXT NOT NULL,
@@ -68,6 +71,7 @@ fn ensure_projects_table(conn: &Connection) -> Result<(), String> {
     .map_err(|e| format!("Failed to initialize projects table: {}", e))?;
 
     let mut has_node_count = false;
+    let mut has_kind = false;
     let mut stmt = conn
         .prepare("PRAGMA table_info(projects)")
         .map_err(|e| format!("Failed to inspect projects schema: {}", e))?;
@@ -80,8 +84,14 @@ fn ensure_projects_table(conn: &Connection) -> Result<(), String> {
             name_result.map_err(|e| format!("Failed to read projects column name: {}", e))?;
         if column_name == "node_count" {
             has_node_count = true;
-            break;
+        } else if column_name == "is_drama" {
+            has_kind = true;
         }
+    }
+
+    if !has_kind {
+        conn.execute("ALTER TABLE projects ADD COLUMN is_drama INTEGER", [])
+            .map_err(|e| format!("Failed to add project kind: {}", e))?;
     }
 
     if !has_node_count {
@@ -233,6 +243,24 @@ fn open_db(app: &AppHandle) -> Result<Connection, String> {
 #[tauri::command]
 pub fn list_project_summaries(app: AppHandle) -> Result<Vec<ProjectSummaryRecord>, String> {
     let conn = open_db(&app)?;
+    // Only inspect legacy records once. Ignore undo history and include inactive canvases.
+    conn.execute(
+        r#"
+        UPDATE projects SET is_drama = CASE
+          WHEN instr(nodes_json, '"dramaWorkflow"') AND json_valid(nodes_json) AND EXISTS (
+            SELECT 1 FROM json_each(nodes_json) n WHERE n.type = 'object'
+              AND n.value ->> '$.type' = 'scriptInputNode'
+              AND json_type(n.value, '$.data.dramaWorkflow') = 'object'
+          ) THEN 1
+          WHEN instr(history_json, '"dramaWorkflow"') AND json_valid(history_json) AND EXISTS (
+            SELECT 1 FROM json_each(history_json, '$.canvases') c,
+              json_each(c.value, '$.nodes') n WHERE c.type = 'object' AND n.type = 'object'
+              AND n.value ->> '$.type' = 'scriptInputNode'
+              AND json_type(n.value, '$.data.dramaWorkflow') = 'object'
+          ) THEN 1 ELSE 0 END
+        WHERE is_drama IS NULL
+        "#, [],
+    ).map_err(|e| format!("Failed to identify legacy projects: {}", e))?;
     let mut stmt = conn
         .prepare(
             r#"
@@ -241,7 +269,8 @@ pub fn list_project_summaries(app: AppHandle) -> Result<Vec<ProjectSummaryRecord
               name,
               created_at,
               updated_at,
-              node_count
+              node_count,
+              is_drama
             FROM projects
             ORDER BY updated_at DESC
             "#,
@@ -256,6 +285,7 @@ pub fn list_project_summaries(app: AppHandle) -> Result<Vec<ProjectSummaryRecord
                 created_at: row.get(2)?,
                 updated_at: row.get(3)?,
                 node_count: row.get(4)?,
+                is_drama: row.get(5)?,
             })
         })
         .map_err(|e| format!("Failed to query project summaries: {}", e))?;
@@ -285,7 +315,8 @@ pub fn get_project_record(
               nodes_json,
               edges_json,
               viewport_json,
-              history_json
+              history_json,
+              is_drama
             FROM projects
             WHERE id = ?1
             LIMIT 1
@@ -304,6 +335,7 @@ pub fn get_project_record(
             edges_json: row.get(6)?,
             viewport_json: row.get(7)?,
             history_json: row.get(8)?,
+            is_drama: row.get(9)?,
         })
     });
 
@@ -333,9 +365,10 @@ pub fn upsert_project_record(app: AppHandle, record: ProjectRecord) -> Result<()
           nodes_json,
           edges_json,
           viewport_json,
-          history_json
+          history_json,
+          is_drama
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           created_at = excluded.created_at,
@@ -344,7 +377,8 @@ pub fn upsert_project_record(app: AppHandle, record: ProjectRecord) -> Result<()
           nodes_json = excluded.nodes_json,
           edges_json = excluded.edges_json,
           viewport_json = excluded.viewport_json,
-          history_json = excluded.history_json
+          history_json = excluded.history_json,
+          is_drama = excluded.is_drama
         "#,
         params![
             record.id,
@@ -356,6 +390,7 @@ pub fn upsert_project_record(app: AppHandle, record: ProjectRecord) -> Result<()
             record.edges_json,
             record.viewport_json,
             record.history_json,
+            record.is_drama,
         ],
     )
     .map_err(|e| format!("Failed to upsert project: {}", e))?;

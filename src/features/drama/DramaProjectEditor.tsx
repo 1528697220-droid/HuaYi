@@ -64,6 +64,15 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
   const segmentsByEpisode = useMemo(() => matchDramaSegments(scriptEpisodes, episodes), [scriptEpisodes, episodes]);
   const activeSegment = activeScriptEpisode && segmentsByEpisode.get(activeScriptEpisode.id);
   const segmentId = activeSegment?.id;
+  const historyId = segmentId ?? activeScriptEpisode.id;
+  const report = workflow.episodeAnalysis?.find(item => item.episodeId === historyId);
+  // 旧版聊天没有集号，保留在第一集，切换或删除剧集时不再漂移。
+  useEffect(() => {
+    if (!workflow.assistantMessages?.some(m => !m.episodeId)) return;
+    const firstId = segmentsByEpisode.get(scriptEpisodes[0].id)?.id ?? scriptEpisodes[0].id;
+    patchDramaWorkflow(project.id, { assistantMessages: workflow.assistantMessages.map(m =>
+      m.episodeId ? m : { ...m, episodeId: firstId }) });
+  }, [project.id, workflow.assistantMessages, scriptEpisodes, segmentsByEpisode]);
   const scenes = useMemo(() => segmentId ? projectScenes.filter((scene) => scene.segmentId === segmentId) : [], [projectScenes, segmentId]);
   const analysisHistory = workflowNodes.storyboard?.data.analysisHistory?.filter((record) => record.episodeId === segmentId);
   const composeJobs = workflow.composeJobs?.filter((job) => job.episodeId === segmentId) || [];
@@ -77,10 +86,14 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
   const [reviewedSegment, setReviewedSegment] = useState<string>();
-  const [pendingEpisodeDelete, setPendingEpisodeDelete] = useState<{ id: string; title: string; shotCount: number; analysisCount: number; hasScript: boolean; hasJobs: boolean } | null>(null);
+  const [pendingEpisodeDelete, setPendingEpisodeDelete] = useState<{ id: string; title: string; shotCount: number; analysisCount: number; hasScript: boolean; hasJobs: boolean; hasMessages: boolean } | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [errorOpen, setErrorOpen] = useState(false);
+  useEffect(() => {
+    setStatus('');
+    setError('');
+  }, [activeScriptEpisode.id]);
   const [copied, setCopied] = useState(false);
   useEffect(() => { setErrorOpen(false); setCopied(false); }, [error]);
   const running = useRef(false);
@@ -165,11 +178,13 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
     // 剧本正文也算内容：只有真正空白（没正文、没分镜、没分析记录）的集才直接删
     const hasScript = Boolean((removed?.text || '').trim());
     const hasJobs = Boolean(workflow.composeJobs?.some((job) => job.episodeId === targetId));
-    if (!hasScript && shotCount === 0 && analysisCount === 0 && !hasJobs) {
+    const hasMessages = Boolean(workflow.assistantMessages?.some(m => m.episodeId === targetId)
+      || workflow.episodeAnalysis?.some(item => item.episodeId === targetId));
+    if (!hasMessages && !hasScript && shotCount === 0 && analysisCount === 0 && !hasJobs) {
       performDeleteEpisode(id);
       return;
     }
-    setPendingEpisodeDelete({ id, title: removed?.title || '', shotCount, analysisCount, hasScript, hasJobs });
+    setPendingEpisodeDelete({ id, title: removed?.title || '', shotCount, analysisCount, hasScript, hasJobs, hasMessages });
   };
   const scriptFileInput = useRef<HTMLInputElement>(null);
   // 导入的如果是整本多集剧本（含「第1集｜…」这类标题），直接按集拆开，
@@ -504,11 +519,13 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
       </main>
       <aside className="flex max-h-[65vh] shrink-0 flex-col gap-4 overflow-y-auto border-border-dark p-3 lg:max-h-none lg:w-[300px] lg:border-l lg:p-4 2xl:w-[360px]">
         <h2 className="hidden items-center gap-2 text-sm font-semibold lg:flex"><Sparkles className="h-4 w-4" />{t('dramaStudio.analysisTitle')}</h2>
-        <UiPanel className="drama-major-panel hidden shrink-0 rounded-xl p-4 lg:block"><p className="mb-3 text-sm">{t(workflow.analyzedAt || assets.length ? 'dramaStudio.analysisComplete' : 'dramaStudio.analysisEmpty')}</p><div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-text-muted">
-          {DRAMA_ASSET_TYPES.map((type) => <div key={type} className="flex justify-between gap-2"><span>{t(`dramaStudio.types.${type}`)}</span><span>{assets.filter((asset) => asset.type === type).length}</span></div>)}
-          <div className="flex justify-between gap-2"><span>{t('dramaStudio.episodes')}</span><span>{episodes.length}</span></div><div className="flex justify-between gap-2"><span>{t('dramaStudio.steps.storyboard')}</span><span>{scenes.length}</span></div>
+        <UiPanel className="drama-major-panel hidden shrink-0 rounded-xl p-4 lg:block"><p className="mb-3 text-sm">{t(report?.wholeScript ? 'dramaStudio.reportWhole' : report ? 'dramaStudio.analysisComplete' : 'dramaStudio.analysisEmpty')}</p><div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-text-muted">
+          {DRAMA_ASSET_TYPES.map((type) => <div key={type} className="flex justify-between gap-2"><span>{t(`dramaStudio.types.${type}`)}</span><span>{type === 'creature' ? 0 : report?.[type] ?? 0}</span></div>)}
+          <div className="flex justify-between gap-2"><span>{t('dramaStudio.steps.storyboard')}</span><span>{scenes.length}</span></div>
+          <div className="flex justify-between gap-2"><span>{t('dramaStudio.reportAdded')}</span><span>{report?.added ?? 0}</span></div>
+          <div className="flex justify-between gap-2"><span>{t('dramaStudio.reportSkipped')}</span><span>{report?.skipped ?? 0}</span></div>
         </div></UiPanel>
-        <DramaAssistant projectId={project.id} workflow={workflow} models={textModels} initialModel={textModel}
+        <DramaAssistant key={historyId} episodeId={historyId} projectId={project.id} workflow={workflow} models={textModels} initialModel={textModel}
           episode={activeScriptEpisode?.text || ''} scenes={scenes} busy={busy} isActive={isActive} onRegenerate={enqueueSceneImage} />
       </aside>
       </div>
@@ -524,6 +541,7 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
         {t('dramaStudio.deleteEpisodeConfirmDesc', {
           title: pendingEpisodeDelete?.title || '',
           content: [
+            pendingEpisodeDelete?.hasMessages ? t('dramaStudio.deleteEpisodeMessages') : '',
             pendingEpisodeDelete?.hasScript ? t('dramaStudio.deleteEpisodeText') : '',
             pendingEpisodeDelete?.shotCount ? t('dramaStudio.deleteEpisodeShots', { count: pendingEpisodeDelete.shotCount }) : '',
             pendingEpisodeDelete?.analysisCount ? t('dramaStudio.deleteEpisodeAnalysis', { count: pendingEpisodeDelete.analysisCount }) : '',

@@ -22,6 +22,10 @@ export interface HuayiModelSnapshot {
   refTotal?: number;
   audioNeedsVisual?: boolean;
   videoModes?: string[];
+  imageParams?: {
+    quality?: string[];
+    outputFormat?: string[];
+  };
 }
 
 export const HUAYI_FALLBACK_MODELS: HuayiModelSnapshot[] = [

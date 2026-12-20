@@ -103,6 +103,9 @@ try {
      const m=models.find(row=>row.id===id);
      assert.ok(m,id);assert.ok(!seen.has(id),id);seen.add(id);
      const image=m.kind==='image';
+     if(image) for(const [key,choices] of [['quality',m.imageParams?.quality],['output_format',m.imageParams?.outputFormat]]){
+       assert.deepEqual(model.extraParamsSchema?.find(f=>f.key===key)?.options.map(o=>o.value),choices,id);
+     }
      assert.equal(tier.value.toLowerCase(),(image?m.pixels:m.resolution).toLowerCase(),id);
      const quote=model.pricing.quote({resolution:tier.value});
      assert.equal(quote.amount,m.price/10000,id);
@@ -134,6 +137,8 @@ try {
        const audios=url(mix&&na?1:0,'mp3');
        const extraParams=reg.buildProviderRuntimeExtraParams({providerId:model.providerId,providerApiKey:'offline-test',
           requestModel,mediaType:m.kind,extraParams:{...model.defaultExtraParams,video_generation_mode:mode,duration_seconds:m.max}});
+       if(m.imageParams?.quality?.includes('high'))extraParams.quality='high';
+       if(m.imageParams?.outputFormat?.includes('webp'))extraParams.output_format='webp';
        let calls=0;
        globalThis.fetch=async(target,init)=>{
          calls++;
@@ -154,6 +159,10 @@ try {
          assert.equal(data.model,id);
          const {body}=reserve(image?canvas.imageBody(data,m):canvas.videoBody(data,m));
          assert.equal(body.model,m.provider==='pear'?m.raw:id);
+         if(image){
+           assert.equal(body.quality,extraParams.quality,id);
+           assert.equal(body.output_format,extraParams.output_format,id);
+         }
          assert.deepEqual(body.images||[],images);assert.deepEqual(body.videos||[],videos);assert.deepEqual(body.audios||[],audios);
          if(!image){
            assert.equal(body.resolution,m.resolution);assert.equal(Number(body.seconds),m.max);

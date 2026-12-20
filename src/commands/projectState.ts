@@ -6,6 +6,7 @@ export interface ProjectSummaryRecord {
   createdAt: number;
   updatedAt: number;
   nodeCount: number;
+  isDrama?: boolean;
 }
 
 export interface ProjectRecord {
@@ -14,6 +15,7 @@ export interface ProjectRecord {
   createdAt: number;
   updatedAt: number;
   nodeCount: number;
+  isDrama?: boolean;
   nodesJson: string;
   edgesJson: string;
   viewportJson: string;
@@ -527,6 +529,17 @@ async function deleteWebProjectRecord(projectId: string): Promise<void> {
   }
 }
 
+function legacyDramaProject(record: ProjectRecord): boolean {
+  const hasWorkflow = (nodes: unknown) => Array.isArray(nodes) && nodes.some(node =>
+    node?.type === 'scriptInputNode' && !!node.data?.dramaWorkflow);
+  try {
+    if (record.nodesJson.includes('"dramaWorkflow"') && hasWorkflow(JSON.parse(record.nodesJson))) return true;
+    if (!record.historyJson.includes('"dramaWorkflow"')) return false;
+    const canvases = JSON.parse(record.historyJson)?.canvases;
+    return Array.isArray(canvases) && canvases.some(canvas => hasWorkflow(canvas?.nodes));
+  } catch { return false; }
+}
+
 function toSummary(record: ProjectRecord): ProjectSummaryRecord {
   return {
     id: record.id,
@@ -534,6 +547,7 @@ function toSummary(record: ProjectRecord): ProjectSummaryRecord {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     nodeCount: record.nodeCount,
+    isDrama: record.isDrama ?? legacyDramaProject(record),
   };
 }
 

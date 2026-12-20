@@ -1,3 +1,4 @@
+import { assetReport } from '../drama/dramaEpisodeReport';
 import i18n from '@/i18n';
 import { canvasNodeFactory } from '@/features/canvas/application/canvasServices';
 import { CANVAS_NODE_TYPES } from '@/features/canvas/domain/canvasNodes';
@@ -70,7 +71,7 @@ export function createBlankDramaProject(options: { title?: string; model?: strin
 }
 
 export async function createDramaProject(draft: DramaScriptDraft, onProgress?: (message: string) => void, signal?: AbortSignal): Promise<string> {
-  const { episodes: segments, assets, setup } = await analyzeDramaAssets(draft, onProgress, signal);
+  const { episodes: segments, assets, setup, duplicates } = await analyzeDramaAssets(draft, onProgress, signal);
   if (signal?.aborted) throw new DOMException('Analysis cancelled', 'AbortError');
   const settings = useSettingsStore.getState();
   const presetOverrides = resolveActiveImagePromptPresetOverrides(settings.imagePromptPresetOverrides);
@@ -107,6 +108,9 @@ export async function createDramaProject(draft: DramaScriptDraft, onProgress?: (
       setupScript: setup || undefined,
       scriptEpisodes: segments.map(({ id, title, text }) => ({ id, title, text })),
       activeScriptEpisodeId: segments[0]?.id,
+      ...(segments.length ? assetReport({}, segments[0].id,
+        segments.length > 1 ? i18n.t('dramaStudio.reportWhole') : segments[0].title,
+        assets, [], duplicates, [], 0, segments.length > 1) : {}),
       nodeIds: { episodes: episodes.id, assets: subjects.id, storyboard: storyboard.id },
     },
   });

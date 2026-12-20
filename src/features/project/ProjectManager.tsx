@@ -1,6 +1,6 @@
 ﻿import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, FolderOpen, Pencil, Trash2, FileUp, Loader2 } from 'lucide-react';
+import { Film, LayoutDashboard, Plus, FolderOpen, Pencil, Trash2, FileUp, Loader2 } from 'lucide-react';
 import { showErrorDialog } from '@/features/canvas/application/errorDialog';
 import { parseProjectBackup } from './projectBackup';
 import { useProjectStore } from '@/stores/projectStore';
@@ -183,10 +183,11 @@ export function ProjectManager() {
                 onClick={() => openProject(project.id)}
                 className="group cursor-pointer rounded-2xl border border-white/10 bg-[#14151a]/82 p-3 shadow-[0_12px_34px_rgba(0,0,0,0.32)] backdrop-blur-xl transition-all hover:border-white/22 hover:bg-[#191a20]/92"
               >
-                <div className="mb-2 flex items-start justify-between">
-                  <h3 className="flex-1 truncate text-sm font-semibold text-white/88">
-                    {project.name}
-                  </h3>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${project.isDrama ? 'bg-violet-500/15 text-violet-200 ring-1 ring-inset ring-violet-400/25' : 'bg-sky-400/15 text-sky-200 ring-1 ring-inset ring-sky-300/25'}`}>
+                    {project.isDrama ? <Film size={12} aria-hidden /> : <LayoutDashboard size={12} aria-hidden />}
+                    {t(project.isDrama ? 'project.kindDrama' : 'project.kindCanvas')}
+                  </span>
                   <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       type="button"
@@ -206,6 +207,7 @@ export function ProjectManager() {
                     </button>
                   </div>
                 </div>
+                <h3 className="mb-2 truncate text-sm font-semibold text-white/88">{project.name}</h3>
                 <div className="space-y-0.5 text-[11px] text-white/38">
                   <p>
                     {t('project.modified')}: {formatDate(project.updatedAt)}
