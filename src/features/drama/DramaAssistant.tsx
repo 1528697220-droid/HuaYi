@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, Copy, MessageSquareText, Plus, RefreshCw, Replace, Send } from 'lucide-react';
+import { UiButton, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
+import type { StoryboardPromptSceneItem } from '@/features/canvas/domain/canvasNodes';
+import { ProviderModelSelect, type ProviderModelOption } from '@/features/canvas/ui/ProviderModelSelect';
+import { askDramaAssistant, extractDramaSceneVideoPrompt } from './dramaAssistantService';
+import { patchDramaWorkflow, type DramaWorkflow } from './dramaEditorService';
+import { humanizeDramaError } from './dramaErrorMessage';
+import { applyDramaSceneVideoPrompt } from './dramaStoryboardService';
+
+interface Props {
+  projectId: string;
+  workflow: DramaWorkflow;
+  episode: string;
+  scenes: StoryboardPromptSceneItem[];
+  models: ProviderModelOption[];
+  initialModel: string;
+  isActive: () => boolean;
+  onRegenerate: (sceneId: string) => boolean;
+  busy: boolean;
+}
+
+export function DramaAssistant({ projectId, workflow, episode, scenes, models, initialModel, isActive, onRegenerate, busy }: Props) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const [targetId, setTargetId] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [applying, setApplying] = useState<{ id: string; mode: 'replace' | 'append' } | null>(null);
+  const sending = useRef(false);
+  const log = useRef<HTMLDivElement>(null);
+  const model = models.find(item => item.id === (workflow.assistantModel || initialModel))?.id || models[0]?.id || '';
+  const messages = workflow.assistantMessages ?? [];
+  const lastMessageId = messages[messages.length - 1]?.id;
+  const index = Math.max(0, scenes.findIndex(scene => scene.id === targetId));
+  const target = scenes[index];
+  const title = target ? '#' + (index + 1) + ' ' + target.title : '';
+
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [lastMessageId, expanded]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const send = async () => {
+    const question = draft.trim();
+    if (!question || sending.current || !model || !isActive()) return;
+    sending.current = true;
+    setWaiting(true);
+    setError('');
+    setDraft('');
+    try {
+      await askDramaAssistant({ projectId, model, question, episode, sceneId: target?.id, isActive });
+    } catch (cause) {
+      if (isActive()) {
+        setDraft(question);
+        setError(humanizeDramaError(cause instanceof Error ? cause.message : String(cause)));
+      }
+    } finally {
+      sending.current = false;
+      if (isActive()) setWaiting(false);
+    }
+  };
+  const apply = async (messageId: string, text: string, mode: 'replace' | 'append') => {
+    if (!target || !isActive() || applying) return;
+    if (!model) { setError(t('dramaWorkbench.preview.noModel')); return; }
+    setApplying({ id: messageId, mode });
+    setError('');
+    try {
+      // 助手的回复是自由文本（分析、建议、配音说明…），先让模型只抽出这条分镜的视频提示词，
+      // 再写进视频提示词字段；不再把整段对话原文塞进分镜图提示词。
+      const shotText = await extractDramaSceneVideoPrompt({ projectId, model, sceneId: target.id, reply: text, isActive });
+      if (!shotText || !isActive()) return;
+      applyDramaSceneVideoPrompt(projectId, target.id, shotText, mode);
+      setNotice(t('dramaStudio.assistantApplied', { title }));
+    } catch (cause) {
+      if (isActive()) setError(humanizeDramaError(cause instanceof Error ? cause.message : String(cause)));
+    } finally {
+      if (isActive()) setApplying(null);
+    }
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice(t('nodeToolbar.copied'));
+    } catch { setError(t('dramaStudio.assistantCopyFailed')); }
+  };
+  const action = 'flex items-center gap-1 rounded border border-border-dark px-1.5 py-1 text-[11px] text-text-muted hover:text-text-dark disabled:opacity-50';
+  const heading = <><MessageSquareText className="h-4 w-4" />{t('dramaStudio.assistantTitle')}</>;
+  return <UiPanel className="drama-major-panel flex flex-col rounded-xl p-3 lg:min-h-[390px] lg:flex-1">
+    <h3 className="hidden items-center gap-2 text-sm font-semibold lg:flex">{heading}</h3>
+    <button type="button" className="flex w-full items-center gap-2 text-sm font-semibold lg:hidden"
+      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{heading}
+      <ChevronDown className={expanded ? 'ml-auto h-4 w-4 rotate-180' : 'ml-auto h-4 w-4'} />
+    </button>
+    <div className={(expanded ? 'flex' : 'hidden') + ' mt-3 min-h-0 flex-1 flex-col gap-2 lg:flex'}>
+      {target && <label className="flex items-center gap-2 text-[11px] text-text-muted">
+        <span className="shrink-0">{t('dramaStudio.assistantTarget')}</span>
+        <UiSelect className="!h-8 min-w-0 flex-1 !text-xs" value={target.id} disabled={waiting}
+          onChange={event => setTargetId(event.target.value)}>
+          {scenes.map((scene, i) => <option key={scene.id} value={scene.id}>#{i + 1} {scene.title}</option>)}
+        </UiSelect>
+      </label>}
+      <div ref={log} role="log" className="h-56 min-h-24 space-y-2 overflow-y-auto rounded-lg bg-bg-dark/55 p-2 lg:h-auto lg:flex-1">
+        {!messages.length && <p className="px-1 py-2 text-xs leading-5 text-text-muted">{t('dramaStudio.assistantHint')}</p>}
+        {messages.map(message => <div key={message.id} className={'rounded-lg p-2 text-xs leading-5 ' +
+          (message.role === 'user' ? 'ml-4 bg-accent/10' : 'bg-surface-dark')}>
+          <p className="mb-1 text-[11px] text-text-muted">{t(message.role === 'user' ? 'dramaStudio.you' : 'dramaStudio.assistantTitle')}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
+          {message.role === 'assistant' && <div className="mt-2 flex flex-wrap gap-1 border-t border-border-dark pt-2">
+            {target && <>
+              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'replace')}>
+                <Replace size={11} />{t(applying?.id === message.id && applying.mode === 'replace' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyReplace')}</button>
+              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'append')}>
+                <Plus size={11} />{t(applying?.id === message.id && applying.mode === 'append' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyAppend')}</button>
+              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => {
+                if (isActive()) setNotice(onRegenerate(target.id) ? t('dramaStudio.assistantQueued', { title }) : t('dramaStudio.taskDuplicated'));
+              }}><RefreshCw size={11} />{t('dramaStudio.assistantRegenerate')}</button>
+            </>}
+            <button type="button" className={action} onClick={() => void copy(message.text)}><Copy size={11} />{t('nodeToolbar.copy')}</button>
+          </div>}
+        </div>)}
+      </div>
+      {notice && <p role="status" className="truncate text-xs text-emerald-400">{notice}</p>}
+      <ProviderModelSelect ariaLabel={t('dramaStudio.assistantModel')} models={models} value={model} disabled={waiting || !models.length}
+        placeholder={model ? undefined : t('dramaWorkbench.preview.noModel')} onChange={assistantModel => patchDramaWorkflow(projectId, { assistantModel })} />
+      <UiTextArea rows={3} value={draft} disabled={waiting} aria-label={t('dramaStudio.assistantInput')}
+        placeholder={t('dramaStudio.assistantPlaceholder')} onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => {
+          if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            void send();
+          }
+        }} />
+      {error && <p role="alert" className="max-h-20 overflow-auto break-words text-xs text-red-300">{error}</p>}
+      <UiButton variant="primary" className="w-full shrink-0 gap-2" disabled={waiting || !!applying || !model || !draft.trim()} onClick={() => void send()}>
+        <Send size={14} />{t(waiting ? 'dramaStudio.assistantWaiting' : 'dramaStudio.send')}
+      </UiButton>
+    </div>
+  </UiPanel>;
+}

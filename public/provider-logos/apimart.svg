@@ -1,0 +1,5 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="APIMart">
+  <rect width="64" height="64" rx="10" fill="none"/>
+  <path d="M9 53V11h10l13 15 13-15h10v42H44V28L32 42 20 28v25H9Z" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M18 52V21l14 16 14-16v31" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

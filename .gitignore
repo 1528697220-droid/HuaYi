@@ -1,0 +1,36 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.*.example
+src-tauri/target/
+deliverables/*.exe
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+ComfyUI/
+ComfyUI_frontend/
+Henji-AI/
+
+# LibTV CLI 本地项目绑定（libtv project use 写入，不含凭据但没必要进仓库）
+.libtv/

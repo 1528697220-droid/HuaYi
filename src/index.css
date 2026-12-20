@@ -1,0 +1,1184 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* CanvasPro palette baseline */
+  --canvaspro-bg: #080809;
+  --canvaspro-surface: rgba(22, 22, 28, 0.98);
+  --canvaspro-panel: rgba(18, 18, 22, 0.95);
+  --canvaspro-elevated: #16181c;
+  --canvaspro-input: rgba(255, 255, 255, 0.06);
+  --canvaspro-border: rgba(255, 255, 255, 0.08);
+  --canvaspro-border-strong: rgba(255, 255, 255, 0.12);
+  --canvaspro-text: rgba(255, 255, 255, 0.9);
+  --canvaspro-text-muted: rgba(255, 255, 255, 0.5);
+  --canvaspro-radius: 12px;
+  --font-family-ui-default: "Noto Sans SC", "Noto Sans CJK SC", "Noto Sans CJK JP", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, "Segoe UI", sans-serif;
+  --font-family-ui-macos: "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+  --bg: #ffffff;
+  --bg-rgb: 255 255 255;
+  --surface: #f5f5f5;
+  --surface-rgb: 245 245 245;
+  --border: #e0e0e0;
+  --border-rgb: 224 224 224;
+  --text: #000000;
+  --text-rgb: 0 0 0;
+  --text-muted: #666666;
+  --text-muted-rgb: 102 102 102;
+  --accent: #3B82F6;
+  --accent-rgb: 59 130 246;
+  --ui-surface-panel: rgba(255, 255, 255, 0.96);
+  --ui-surface-field: rgba(248, 250, 252, 0.95);
+  --ui-border-soft: rgba(15, 23, 42, 0.12);
+  --ui-border-strong: rgba(15, 23, 42, 0.2);
+  --ui-shadow-panel: 0 14px 34px rgba(15, 23, 42, 0.18);
+  --group-node-bg: color-mix(in srgb, rgb(var(--accent-rgb) / 0.2) 26%, rgb(var(--surface-rgb)));
+  --ui-radius-lg: 12px;
+  --ui-radius-xl: 16px;
+  --ui-radius-2xl: 20px;
+  --node-radius: 12px;
+  --node-inner-radius: var(--node-radius);
+}
+
+.dark {
+  --bg: var(--canvaspro-bg);
+  --bg-rgb: 8 8 9;
+  --surface: var(--canvaspro-surface);
+  --surface-rgb: 22 22 28;
+  --border: var(--canvaspro-border);
+  --border-rgb: 255 255 255;
+  --text: var(--canvaspro-text);
+  --text-rgb: 255 255 255;
+  --text-muted: var(--canvaspro-text-muted);
+  --text-muted-rgb: 255 255 255;
+  --accent-rgb: 59 130 246;
+  --ui-surface-panel: var(--canvaspro-panel);
+  --ui-surface-field: var(--canvaspro-input);
+  --ui-border-soft: var(--canvaspro-border);
+  --ui-border-strong: var(--canvaspro-border-strong);
+  --ui-shadow-panel: 0 14px 34px rgba(0, 0, 0, 0.38);
+  --group-node-bg: color-mix(in srgb, rgb(var(--accent-rgb) / 0.3) 30%, black);
+  --ui-radius-lg: 12px;
+  --ui-radius-xl: 16px;
+  --ui-radius-2xl: 20px;
+  --node-radius: var(--canvaspro-radius);
+  --node-inner-radius: var(--node-radius);
+}
+
+:root[data-ui-radius='compact'] {
+  --ui-radius-lg: 10px;
+  --ui-radius-xl: 12px;
+  --ui-radius-2xl: 16px;
+  --node-radius: 10px;
+}
+
+:root[data-ui-radius='large'] {
+  --ui-radius-lg: 14px;
+  --ui-radius-xl: 20px;
+  --ui-radius-2xl: 26px;
+  --node-radius: 16px;
+}
+
+:root[data-ui-radius='compact'] .rounded-lg {
+  border-radius: 10px;
+}
+
+:root[data-ui-radius='compact'] .rounded-xl {
+  border-radius: 12px;
+}
+
+:root[data-ui-radius='compact'] .rounded-2xl {
+  border-radius: 16px;
+}
+
+:root[data-ui-radius='compact'] .rounded-3xl {
+  border-radius: 20px;
+}
+
+:root[data-ui-radius='large'] .rounded-lg {
+  border-radius: 14px;
+}
+
+:root[data-ui-radius='large'] .rounded-xl {
+  border-radius: 20px;
+}
+
+:root[data-ui-radius='large'] .rounded-2xl {
+  border-radius: 26px;
+}
+
+:root[data-ui-radius='large'] .rounded-3xl {
+  border-radius: 32px;
+}
+
+:root[data-theme-tone='warm'] {
+  --bg-rgb: 255 249 242;
+  --surface-rgb: 248 240 232;
+  --border-rgb: 226 210 190;
+  --text-rgb: 36 30 24;
+  --text-muted-rgb: 120 99 82;
+}
+
+:root.dark[data-theme-tone='warm'] {
+  --bg-rgb: 20 15 12;
+  --surface-rgb: 32 24 20;
+  --border-rgb: 64 50 42;
+  --text-rgb: 246 237 228;
+  --text-muted-rgb: 173 149 130;
+}
+
+:root[data-theme-tone='cool'] {
+  --bg-rgb: 246 250 255;
+  --surface-rgb: 236 243 252;
+  --border-rgb: 203 216 235;
+  --text-rgb: 19 30 45;
+  --text-muted-rgb: 86 105 130;
+}
+
+:root.dark[data-theme-tone='cool'] {
+  --bg-rgb: 10 16 24;
+  --surface-rgb: 17 27 39;
+  --border-rgb: 42 58 78;
+  --text-rgb: 235 244 255;
+  --text-muted-rgb: 140 163 194;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-family-ui-default);
+  background-color: var(--bg);
+  color: var(--text);
+  cursor: default;
+}
+
+#boot-screen {
+  font-family: var(--font-family-ui-default);
+}
+
+html[data-platform='macos'],
+html[data-platform='macos'] body {
+  background: transparent;
+}
+
+html[data-platform='macos'] body,
+html[data-platform='macos'] #boot-screen {
+  font-family: var(--font-family-ui-macos);
+}
+
+html[data-platform='macos'] #root {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* 全局暗色滚动条：轨道 #1b2430，滑块 #5f7285 */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #5f7285 #1b2430;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: #1b2430;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid #1b2430;
+  border-radius: 9999px;
+  background: #5f7285;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #74889e;
+}
+
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-button:single-button,
+*::-webkit-scrollbar-button:vertical:start:decrement,
+*::-webkit-scrollbar-button:vertical:end:increment,
+*::-webkit-scrollbar-button:horizontal:start:decrement,
+*::-webkit-scrollbar-button:horizontal:end:increment {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+
+.ui-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #5f7285 #1b2430;
+}
+
+.ui-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.ui-scrollbar::-webkit-scrollbar-track {
+  background: #1b2430;
+}
+
+.ui-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: #5f7285;
+}
+
+.ui-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: #74889e;
+}
+
+.prompt-editor-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(75, 85, 99, 0.55) transparent;
+}
+
+.prompt-editor-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.prompt-editor-scrollbar::-webkit-scrollbar-track,
+.prompt-editor-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.prompt-editor-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(75, 85, 99, 0.58);
+}
+
+.prompt-editor-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.72);
+}
+
+.video-reference-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 120, 120, 0.72) transparent;
+}
+
+.video-reference-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.video-reference-scrollbar::-webkit-scrollbar-track,
+.video-reference-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.video-reference-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(120, 120, 120, 0.68);
+}
+
+.video-reference-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(145, 145, 145, 0.82);
+}
+
+.react-flow__node {
+  border-radius: 8px;
+}
+
+.ai-canvaspro-flow {
+  background:
+    radial-gradient(circle at 22% 14%, rgba(var(--accent-rgb) / 0.055), transparent 28%),
+    radial-gradient(circle at 82% 76%, rgba(139, 92, 246, 0.045), transparent 34%),
+    linear-gradient(180deg, #09090b 0%, var(--canvaspro-bg) 58%, #070708 100%);
+}
+
+.dark {
+  --bg: #080809;
+  --bg-rgb: 8 8 9;
+  --surface: #14151a;
+  --surface-rgb: 20 21 26;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-rgb: 255 255 255;
+  --text: rgba(255, 255, 255, 0.92);
+  --text-rgb: 255 255 255;
+  --text-muted: rgba(255, 255, 255, 0.45);
+  --text-muted-rgb: 255 255 255;
+}
+
+.ai-canvaspro-flow .react-flow__pane {
+  cursor: default;
+}
+
+.ai-canvaspro-flow .react-flow__pane:active {
+  cursor: default;
+}
+
+.ai-canvaspro-flow,
+.ai-canvaspro-flow .react-flow__renderer,
+.ai-canvaspro-flow .react-flow__pane.draggable,
+.ai-canvaspro-flow .react-flow__pane.dragging,
+.ai-canvaspro-flow .react-flow__pane.selection {
+  cursor: default;
+}
+
+.ai-canvaspro-flow .react-flow__edges {
+  z-index: 0 !important;
+}
+
+.ai-canvaspro-flow .react-flow__edge {
+  z-index: 0 !important;
+}
+
+.ai-canvaspro-flow .react-flow__edgelabel-renderer {
+  z-index: 1 !important;
+  pointer-events: none;
+}
+
+.ai-canvaspro-flow .react-flow__nodes {
+  z-index: 5 !important;
+}
+
+.ai-canvaspro-flow .react-flow__node {
+  z-index: 6 !important;
+}
+
+.ai-canvaspro-flow .react-flow__node.selected {
+  z-index: 7 !important;
+}
+
+/* Group containers must stay behind their child cards even when selected. */
+.ai-canvaspro-flow .react-flow__node-groupNode,
+.ai-canvaspro-flow .react-flow__node-groupNode.selected {
+  z-index: 2 !important;
+}
+
+.ai-canvaspro-flow .react-flow__node button,
+.ai-canvaspro-flow .react-flow__edge {
+  cursor: pointer;
+}
+
+.ai-canvaspro-flow .react-flow__node {
+  cursor: default;
+}
+
+.ai-canvaspro-flow .react-flow__handle,
+.ai-canvaspro-flow .react-flow__connection {
+  cursor: crosshair;
+}
+
+.ai-canvaspro-flow textarea,
+.ai-canvaspro-flow input,
+.ai-canvaspro-flow [contenteditable='true'] {
+  cursor: text;
+}
+
+.ai-canvaspro-flow .react-flow__node > div {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(22, 22, 26, 0.72);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(14px);
+}
+
+.ai-canvaspro-flow--performance .react-flow__node > div {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  backdrop-filter: none;
+}
+
+.ai-canvaspro-flow--performance [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+}
+
+.ai-canvaspro-flow--performance [class*="shadow-2xl"],
+.ai-canvaspro-flow--performance [class*="shadow-xl"],
+.ai-canvaspro-flow--performance [class*="shadow-["] {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node > div > div[class*="rounded-xl"],
+.ai-canvaspro-flow .react-flow__node > div > div[class*="rounded-["] {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background-color: rgba(22, 22, 26, 0.84) !important;
+  box-shadow: none !important;
+}
+
+.ai-canvaspro-flow .react-flow__node {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ai-canvaspro-flow .react-flow__node textarea,
+.ai-canvaspro-flow .react-flow__node input,
+.ai-canvaspro-flow .react-flow__node select {
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  background-color: rgba(255, 255, 255, 0.055) !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node textarea::placeholder,
+.ai-canvaspro-flow .react-flow__node input::placeholder {
+  color: rgba(255, 255, 255, 0.32) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node button {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.ai-canvaspro-flow .react-flow__node.selected > div,
+.ai-canvaspro-flow .react-flow__node:focus > div {
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 14px 42px rgba(0, 0, 0, 0.45);
+}
+
+.ai-canvaspro-flow .react-flow__node.canvas-image-replace-target {
+  z-index: 36 !important;
+}
+
+.ai-canvaspro-flow .react-flow__node.canvas-image-replace-target > div,
+.ai-canvaspro-flow .react-flow__node.canvas-image-replace-target > div.group.relative > div[class*="rounded-xl"] {
+  border-color: rgba(96, 165, 250, 0.95) !important;
+  box-shadow:
+    0 0 0 2px rgba(96, 165, 250, 0.38),
+    0 0 28px rgba(59, 130, 246, 0.45),
+    0 18px 46px rgba(0, 0, 0, 0.5) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node.canvas-image-replace-target::after {
+  content: "松开替换图片";
+  position: absolute;
+  left: 50%;
+  top: -34px;
+  z-index: 2;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  color: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ai-canvaspro-flow [data-storyboard-frame-empty="true"] {
+  outline: 1px dashed rgba(255, 255, 255, 0.16);
+  outline-offset: -4px;
+}
+
+.ai-canvaspro-flow [data-storyboard-frame-id].canvas-storyboard-frame-drop-target {
+  outline: 2px solid rgba(52, 211, 153, 0.98);
+  outline-offset: -2px;
+  box-shadow:
+    inset 0 0 0 1px rgba(16, 185, 129, 0.44),
+    0 0 22px rgba(16, 185, 129, 0.34);
+}
+
+.ai-canvaspro-flow [data-storyboard-frame-id].canvas-storyboard-frame-drop-target::after {
+  content: "松开吸附到此格";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.9);
+  padding: 3px 8px;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.ai-canvaspro-flow .react-flow__handle {
+  width: 7px !important;
+  height: 7px !important;
+  border: 1.5px solid #080809 !important;
+  background: rgba(235, 238, 245, 0.72) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.35);
+  opacity: 0.76;
+  transition: opacity 120ms ease, background-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.ai-canvaspro-flow .react-flow__handle-left {
+  left: -4px !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-right {
+  right: -4px !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle:hover {
+  background: rgb(var(--accent-rgb));
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb) / 0.16);
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.ai-canvaspro-flow .react-flow__edge-path {
+  stroke: rgba(220, 225, 235, 0.42);
+  stroke-width: 1.18;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18));
+}
+
+.ai-canvaspro-flow--performance .react-flow__edge-path {
+  filter: none;
+}
+
+.ai-canvaspro-flow .react-flow__controls,
+.ai-canvaspro-flow .react-flow__minimap {
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(20, 21, 26, 0.86) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(16px);
+}
+
+.ai-canvaspro-flow--performance .react-flow__controls,
+.ai-canvaspro-flow--performance .react-flow__minimap {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  backdrop-filter: none;
+}
+
+.ai-canvaspro-flow .react-flow__attribution {
+  display: none;
+}
+
+.ai-canvaspro-zoom-slider {
+  appearance: none;
+  background: transparent;
+}
+
+.ai-canvaspro-zoom-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ai-canvaspro-zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.ai-canvaspro-zoom-slider::-moz-range-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ai-canvaspro-zoom-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.ai-video-duration-slider {
+  appearance: none;
+  background: transparent !important;
+  color: transparent !important;
+  caret-color: transparent !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ai-video-duration-slider:focus {
+  outline: none;
+}
+
+.ai-video-duration-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.ai-video-duration-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  border: 0;
+  background: rgb(50, 101, 188);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.ai-video-duration-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.ai-video-duration-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 0;
+  background: rgb(50, 101, 188);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.ai-canvaspro-flow .react-flow__edge.selected .react-flow__edge-path,
+.ai-canvaspro-flow .react-flow__edge:hover .react-flow__edge-path {
+  stroke: rgb(var(--accent-rgb));
+  stroke-width: 1.55;
+}
+
+.ai-canvaspro-flow .react-flow__connection-path {
+  stroke: rgba(220, 225, 235, 0.68);
+  stroke-width: 1.35;
+}
+
+.ai-canvaspro-flow .react-flow__selection {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+[data-canvas-editor-popover='true'] {
+  font-size: 11px;
+}
+
+[data-canvas-editor-popover='true'] button {
+  min-height: 26px;
+}
+
+.ai-canvaspro-flow .react-flow__node .nodrag.absolute.top-full {
+  transform-origin: top center;
+}
+
+.react-flow__handle {
+  width: 8px;
+  height: 8px;
+}
+
+.ui-panel {
+  background: var(--ui-surface-panel);
+  border-color: var(--ui-border-soft);
+  border-radius: var(--ui-radius-xl);
+  box-shadow: var(--ui-shadow-panel);
+}
+
+.drama-project-workspace {
+  --bg-rgb: 9 17 33;
+  --surface-rgb: 16 28 49;
+  --border-rgb: 117 139 178;
+  --text-rgb: 237 243 255;
+  --text-muted-rgb: 157 175 207;
+  --accent-rgb: 132 96 238;
+  --ui-surface-panel: rgba(16, 27, 48, 0.96);
+  --ui-surface-field: rgba(255, 255, 255, 0.055);
+  --ui-border-soft: rgba(148, 166, 202, 0.1);
+  --ui-border-strong: rgba(176, 191, 222, 0.2);
+  --ui-shadow-panel: 0 12px 34px rgba(0, 0, 0, 0.22);
+  color-scheme: dark;
+}
+
+.drama-project-workspace .ui-panel:not(.drama-major-panel) {
+  border-color: transparent !important;
+  box-shadow: none;
+}
+
+.drama-project-workspace .ui-panel.drama-major-panel {
+  border-color: rgba(232, 239, 255, 0.3) !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22);
+}
+
+.drama-project-workspace [class~="border-border-dark"] {
+  border-color: rgba(133, 153, 190, 0.14) !important;
+}
+
+.drama-project-workspace [class~="border-white/10"] {
+  border-color: rgba(148, 166, 202, 0.14) !important;
+}
+
+/* 剧集素材详情：图片在左、信息在右，容器过窄时自动换行 */
+.drama-asset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.drama-asset-row > .drama-asset-media {
+  flex: 0 0 clamp(220px, 34%, 380px);
+}
+
+.drama-asset-row > .drama-asset-body {
+  flex: 1 1 300px;
+  min-width: 260px;
+}
+
+/* 剧集造型/视角卡片：竖排（16:9 图 + 按钮 + 提示词），宽容器一排 3 个 */
+.drama-variant-wrap {
+  container-type: inline-size;
+}
+
+.drama-variant-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (max-width: 600px) {
+  .drama-variant-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 430px) {
+  .drama-variant-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 剧集「生成」主按钮：紫底 + 深色字 */
+.drama-generate-btn {
+  border: 0 !important;
+  background-color: #c68bf2 !important;
+  color: #1b1030 !important;
+  font-weight: 600;
+}
+
+.drama-generate-btn:hover:not(:disabled) {
+  background-color: #d3a2f7 !important;
+  color: #1b1030 !important;
+}
+
+.drama-generate-btn:disabled {
+  background-color: #a981c9 !important;
+  color: rgba(27, 16, 48, 0.72) !important;
+}
+
+.ui-field {
+  background: var(--ui-surface-field);
+  border-color: var(--ui-border-soft);
+  border-radius: var(--ui-radius-lg);
+}
+
+.settings-dialog-surface {
+  --settings-dialog-border: rgba(58, 64, 78, 0.74);
+  --settings-dialog-border-subtle: rgba(58, 64, 78, 0.58);
+}
+
+.settings-dialog-surface [class*="border-white/"],
+.settings-dialog-surface .border-border-dark {
+  border-color: var(--settings-dialog-border) !important;
+}
+
+.settings-dialog-surface .border-t,
+.settings-dialog-surface .border-b,
+.settings-dialog-surface .border-r,
+.settings-dialog-surface .border-l {
+  border-color: var(--settings-dialog-border-subtle) !important;
+}
+
+.settings-dialog-surface .border-dashed {
+  border-color: var(--settings-dialog-border-subtle) !important;
+}
+
+.settings-dialog-surface input:focus,
+.settings-dialog-surface textarea:focus,
+.settings-dialog-surface select:focus {
+  border-color: rgba(var(--accent-rgb) / 0.72) !important;
+}
+
+.panel-anim-enter {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+
+.panel-anim-enter-active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 160ms ease, transform 180ms ease;
+}
+
+.panel-anim-exit {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.panel-anim-exit-active {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 130ms ease, transform 150ms ease;
+}
+
+.canvas-minimap {
+  border-radius: 12px;
+  overflow: hidden;
+  pointer-events: auto !important;
+}
+
+.canvas-minimap .react-flow__minimap-svg,
+.canvas-minimap .react-flow__minimap-mask,
+.canvas-minimap .react-flow__minimap-node {
+  pointer-events: all;
+}
+
+.react-flow__pane.selection .canvas-minimap {
+  pointer-events: auto !important;
+}
+
+.react-flow__pane.selection .canvas-minimap .react-flow__minimap-svg,
+.react-flow__pane.selection .canvas-minimap .react-flow__minimap-mask,
+.react-flow__pane.selection .canvas-minimap .react-flow__minimap-node {
+  pointer-events: all !important;
+}
+
+.canvas-minimap .react-flow__minimap-mask {
+  cursor: default;
+  stroke: rgba(160, 160, 160, 0.92);
+  stroke-width: 1.4px;
+  fill: rgba(90, 90, 90, 0.2);
+}
+
+.canvas-minimap .react-flow__minimap-mask:active {
+  cursor: default;
+}
+
+@keyframes canvas-edge-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.canvas-processing-edge__flow {
+  animation: canvas-edge-flow 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-processing-edge__flow {
+    animation: none;
+  }
+}
+
+/* CanvasPro polish: keep the card itself as the only visible node surface. */
+.ai-canvaspro-flow .react-flow__node > div.group.relative,
+.ai-canvaspro-flow .react-flow__node > div.group.relative.rounded-xl,
+.ai-canvaspro-flow .react-flow__node > div.group.relative.overflow-visible {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.ai-canvaspro-flow .react-flow__node.selected > div.group.relative,
+.ai-canvaspro-flow .react-flow__node:focus > div.group.relative {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.ai-canvaspro-flow .react-flow__node > div.group.relative > div[class*="rounded-xl"] {
+  border: 1px solid var(--canvaspro-border) !important;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.026), rgba(255, 255, 255, 0.008)),
+    rgba(22, 22, 28, 0.92) !important;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.032) !important;
+  backdrop-filter: blur(12px);
+}
+
+.ai-canvaspro-flow--performance .react-flow__node > div.group.relative > div[class*="rounded-xl"] {
+  backdrop-filter: none;
+}
+
+.ai-canvaspro-flow .react-flow__node.selected > div.group.relative > div[class*="rounded-xl"] {
+  border-color: rgba(var(--accent-rgb) / 0.72) !important;
+  box-shadow:
+    0 0 0 1px rgba(var(--accent-rgb) / 0.2),
+    0 18px 46px rgba(0, 0, 0, 0.48) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node > div[data-canvas-media-node="true"],
+.ai-canvaspro-flow .react-flow__node.selected > div[data-canvas-media-node="true"],
+.ai-canvaspro-flow .react-flow__node:focus > div[data-canvas-media-node="true"] {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.ai-canvaspro-flow .react-flow__node > div[data-canvas-media-node="true"] > div[class*="rounded-xl"],
+.ai-canvaspro-flow .react-flow__node.selected > div[data-canvas-media-node="true"] > div[class*="rounded-xl"],
+.ai-canvaspro-flow .react-flow__node:focus > div[data-canvas-media-node="true"] > div[class*="rounded-xl"] {
+  border-color: rgba(148, 163, 184, 0.42) !important;
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.032) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node > div[data-storyboard-prompt-node="true"],
+.ai-canvaspro-flow .react-flow__node.selected > div[data-storyboard-prompt-node="true"] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  contain: paint;
+}
+
+.ai-canvaspro-flow .react-flow__node > div[data-storyboard-prompt-node="true"] > div[data-storyboard-prompt-surface="true"] {
+  background: #111217 !important;
+  backdrop-filter: none !important;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.ai-canvaspro-flow [data-canvas-editor-popover="true"] > div,
+.ai-canvaspro-flow .nodrag.absolute.top-full {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(17, 18, 23, 0.96) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.52) !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle {
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 999px !important;
+  border: 1.5px solid #070708 !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-left {
+  left: -4px !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-right {
+  right: -4px !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle:hover,
+.ai-canvaspro-flow .react-flow__handle.connectingfrom,
+.ai-canvaspro-flow .react-flow__handle.connectingto {
+  background: rgb(var(--accent-rgb)) !important;
+  box-shadow: 0 0 0 5px rgba(var(--accent-rgb) / 0.16) !important;
+}
+
+.ai-canvaspro-flow .react-flow__edge-path {
+  stroke-linecap: round;
+}
+
+.ai-canvaspro-flow select {
+  color-scheme: dark;
+}
+
+.ai-canvaspro-flow select option,
+[data-canvas-editor-popover="true"] select option {
+  background-color: #101116;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+[data-canvas-editor-popover="true"] select {
+  color-scheme: dark;
+  background-color: #101116 !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+.ai-canvaspro-flow .react-flow__node textarea,
+.ai-canvaspro-flow .react-flow__node input,
+.ai-canvaspro-flow .react-flow__node select,
+[data-canvas-editor-popover="true"] input,
+[data-canvas-editor-popover="true"] textarea,
+[data-canvas-editor-popover="true"] select {
+  border-radius: 8px !important;
+}
+
+.ai-canvaspro-flow .react-flow__node button,
+[data-canvas-editor-popover="true"] button {
+  border-radius: 8px;
+}
+
+.ai-canvaspro-flow .nodrag.absolute.left-1\/2.top-0,
+.ai-canvaspro-flow .nodrag.absolute.left-1\/2.top-full {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.ai-canvaspro-flow .nodrag.absolute.left-1\/2.top-0 button,
+.ai-canvaspro-flow .nodrag.absolute.left-1\/2.top-full button,
+[data-canvas-editor-popover="true"] button {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease,
+    opacity 140ms ease;
+}
+
+.ai-canvaspro-flow .nodrag.absolute.left-1\/2.top-0 button:hover,
+[data-canvas-editor-popover="true"] button:hover {
+  transform: translateY(-1px);
+}
+
+.ai-canvaspro-flow .react-flow__background pattern line {
+  stroke-opacity: 0.7;
+}
+
+/* CanvasPro style connection ports: large circular plus handles on every node side. */
+.ai-canvaspro-flow .react-flow__handle {
+  width: 15px !important;
+  height: 15px !important;
+  border-radius: 999px !important;
+  border: 1.5px solid rgba(185, 195, 210, 0.5) !important;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.16), transparent 42%),
+    rgba(42, 48, 58, 0.82) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 10px 26px rgba(0, 0, 0, 0.34) !important;
+  opacity: 0 !important;
+  pointer-events: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 140ms ease;
+}
+
+.ai-canvaspro-flow .react-flow__handle-left {
+  left: 0 !important;
+  transform: translate(-50%, -50%) !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-right {
+  right: 0 !important;
+  transform: translate(50%, -50%) !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle::before,
+.ai-canvaspro-flow .react-flow__handle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  border-radius: 999px;
+  background: rgba(225, 232, 242, 0.82);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ai-canvaspro-flow .react-flow__handle::before {
+  width: 8px;
+  height: 1.2px;
+}
+
+.ai-canvaspro-flow .react-flow__handle::after {
+  width: 1.2px;
+  height: 8px;
+}
+
+.ai-canvaspro-flow .react-flow__node:hover .react-flow__handle,
+.ai-canvaspro-flow .react-flow__node.selected .react-flow__handle {
+  opacity: 0.96 !important;
+  pointer-events: all;
+}
+
+.ai-canvaspro-flow .react-flow__handle:hover,
+.ai-canvaspro-flow .react-flow__handle.connectingfrom,
+.ai-canvaspro-flow .react-flow__handle.connectingto {
+  border-color: rgba(226, 233, 244, 0.82) !important;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.22), transparent 42%),
+    rgba(58, 66, 78, 0.94) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 0 0 3px rgba(148, 163, 184, 0.12),
+    0 12px 30px rgba(0, 0, 0, 0.42) !important;
+  opacity: 1 !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-left:hover,
+.ai-canvaspro-flow .react-flow__handle-left.connectingfrom,
+.ai-canvaspro-flow .react-flow__handle-left.connectingto {
+  transform: translate(-50%, -50%) !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle-right:hover,
+.ai-canvaspro-flow .react-flow__handle-right.connectingfrom,
+.ai-canvaspro-flow .react-flow__handle-right.connectingto {
+  transform: translate(50%, -50%) !important;
+}
+
+:root {
+  --grab-cursor: grab;
+  --grabbing-cursor: grabbing;
+}
+
+.ai-canvaspro-flow,
+.ai-canvaspro-flow .react-flow__pane,
+.ai-canvaspro-flow .react-flow__renderer,
+.ai-canvaspro-flow .react-flow__viewport,
+.ai-canvaspro-flow .react-flow__node {
+  cursor: default;
+}
+
+.ai-canvaspro-flow.is-space-panning-ready,
+.ai-canvaspro-flow.is-space-panning-ready .react-flow__pane,
+.ai-canvaspro-flow.is-space-panning-ready .react-flow__renderer,
+.ai-canvaspro-flow.is-space-panning-ready .react-flow__viewport {
+  cursor: var(--grab-cursor) !important;
+}
+
+.ai-canvaspro-flow.is-manual-panning,
+.ai-canvaspro-flow.is-manual-panning *,
+.ai-canvaspro-flow.is-manual-panning .react-flow__pane,
+.ai-canvaspro-flow.is-manual-panning .react-flow__renderer,
+.ai-canvaspro-flow.is-manual-panning .react-flow__viewport {
+  cursor: var(--grabbing-cursor) !important;
+}
+
+button,
+[role='button'],
+a,
+.ai-canvaspro-flow button,
+.ai-canvaspro-flow [role='button'],
+.ai-canvaspro-flow .react-flow__edge,
+.react-flow__edge {
+  cursor: pointer;
+}
+
+input,
+textarea,
+select,
+[contenteditable='true'],
+.ai-canvaspro-flow input,
+.ai-canvaspro-flow textarea,
+.ai-canvaspro-flow select,
+.ai-canvaspro-flow [contenteditable='true'] {
+  cursor: text !important;
+}
+
+input[type='checkbox'],
+input[type='radio'],
+.ai-canvaspro-flow input[type='checkbox'],
+.ai-canvaspro-flow input[type='radio'] {
+  cursor: default !important;
+}
+
+.ai-canvaspro-flow .react-flow__handle,
+.ai-canvaspro-flow .react-flow__connection,
+.react-flow__handle,
+.react-flow__connection {
+  cursor: crosshair !important;
+}

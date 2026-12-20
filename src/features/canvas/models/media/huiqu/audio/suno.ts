@@ -1,0 +1,121 @@
+import type { AudioModelDefinition, ExtraParamDefinition } from '../../../types';
+
+export const MART_SUNO_MODEL_ID = 'mart/suno';
+
+const SUNO_PARAMS: ExtraParamDefinition[] = [
+  {
+    key: 'custom',
+    label: '自定义模式',
+    type: 'boolean',
+    defaultValue: false,
+    description: '开启后可填写标题、风格和歌词',
+  },
+  {
+    key: 'title',
+    label: '歌曲标题',
+    type: 'string',
+    defaultValue: '',
+  },
+  {
+    key: 'style',
+    label: '音乐风格',
+    type: 'string',
+    defaultValue: '',
+  },
+  {
+    key: 'lyrics',
+    label: '歌词',
+    type: 'string',
+    multiline: true,
+    defaultValue: '',
+  },
+  {
+    key: 'negative_tags',
+    label: '排除风格',
+    type: 'string',
+    defaultValue: '',
+    description: '不希望出现的音乐风格或元素',
+  },
+  {
+    key: 'auto_lyrics',
+    label: '自动生成歌词',
+    type: 'boolean',
+    defaultValue: false,
+  },
+  {
+    key: 'instrumental',
+    label: '纯音乐',
+    type: 'boolean',
+    defaultValue: false,
+  },
+  {
+    key: 'vocal_gender',
+    label: '人声性别',
+    type: 'enum',
+    defaultValue: 'Female',
+    options: [
+      { value: 'Female', label: '女声' },
+      { value: 'Male', label: '男声' },
+    ],
+  },
+  {
+    key: 'style_weight',
+    label: '风格权重',
+    type: 'number',
+    defaultValue: 0.6,
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  {
+    key: 'weirdness_constraint',
+    label: '创意程度',
+    type: 'number',
+    defaultValue: 0.3,
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+  {
+    key: 'audio_weight',
+    label: '音频权重',
+    type: 'number',
+    defaultValue: 0.5,
+    min: 0,
+    max: 1,
+    step: 0.05,
+  },
+];
+
+export const audioModel: AudioModelDefinition = {
+  id: MART_SUNO_MODEL_ID,
+  providerModelIds: ['suno'],
+  mediaType: 'audio',
+  displayName: 'Suno V6',
+  providerId: 'mart',
+  description: 'APIMart · Suno V6 音乐生成',
+  eta: '90s',
+  expectedDurationMs: 90000,
+  defaultExtraParams: {
+    custom: false,
+    version: 'v6',
+    title: '',
+    style: '',
+    lyrics: '',
+    negative_tags: '',
+    auto_lyrics: false,
+    instrumental: false,
+    vocal_gender: 'Female',
+    style_weight: 0.6,
+    weirdness_constraint: 0.3,
+    audio_weight: 0.5,
+    custom_provider_base_url: 'https://api.apib.ai/v1',
+    custom_provider_media_type: 'audio',
+    custom_provider_request_model: 'suno',
+  },
+  extraParamsSchema: SUNO_PARAMS,
+  resolveRequest: () => ({
+    requestModel: MART_SUNO_MODEL_ID,
+    modeLabel: 'Suno V6',
+  }),
+};
