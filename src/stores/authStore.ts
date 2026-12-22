@@ -140,7 +140,6 @@ export const useAuthStore = create<AuthState>()(
         const user = await getMeApi(token);
         if (token !== get().token) return;
         set({ user: applyLocalNickname(user) });
-        await syncHuayiProvider().catch(() => undefined);
       },
 
       logout: () => {

@@ -10,8 +10,10 @@ Object.defineProperty(globalThis, 'localStorage', { value: storage });
 globalThis.window = { localStorage: storage, sessionStorage: storage, setTimeout, clearTimeout };
 const row = raw => ({ raw, kind: 'text', provider: 'text', id: 'text/' + raw, online: true, priceIn: 1800000, priceOut: 7200000 });
 let rows = [row('alpha'), row('alpha'), row('beta'), { ...row('gone'), online: false }];
+let catalogRequests = 0;
 globalThis.fetch = async url => {
   assert.equal(String(url), 'https://example.test/studio/state');
+  catalogRequests++;
   if (!rows) throw new Error('offline');
   return Response.json({ models: rows });
 };
@@ -50,6 +52,43 @@ try {
   await sync();
   assert.deepEqual(list().map(m => m.id), ['custom-huayi/beta']);
   assert.equal(store.getState().lastSelectedModelIds.text, 'custom-huayi/beta');
+  const realNow = Date.now;
+  try {
+    let now = realNow();
+    Date.now = () => now;
+    const minute = 60_000;
+    await sync();
+    const initial = catalogRequests;
+    rows = [row('alpha'), row('gamma')];
+    for (let i = 1; i < 180; i++) {
+      now += minute;
+      await syncHuayiProvider();
+    }
+    assert.equal(catalogRequests, initial);
+    now += minute;
+    await Promise.all([syncHuayiProvider(), syncHuayiProvider(true)]);
+    assert.equal(catalogRequests, initial + 1);
+    assert.deepEqual(list().map(m => m.id), ['custom-huayi/gamma']);
+    rows = null;
+    now += 180 * minute;
+    await syncHuayiProvider();
+    assert.equal(catalogRequests, initial + 2);
+    assert.deepEqual(list().map(m => m.id), ['custom-huayi/gamma']);
+    rows = [];
+    now += 4 * minute;
+    await syncHuayiProvider();
+    assert.equal(catalogRequests, initial + 2);
+    now += minute;
+    await syncHuayiProvider();
+    assert.equal(list().length, 0);
+    rows = [row('beta')];
+    await sync();
+    assert.equal(catalogRequests, initial + 4);
+    assert.equal(list().length, 1);
+    console.log('PASS 3h refresh, shared request, 5min retry and manual override');
+  } finally {
+    Date.now = realNow;
+  }
   rows = null;
   await sync();
   assert.equal(list().length, 1);

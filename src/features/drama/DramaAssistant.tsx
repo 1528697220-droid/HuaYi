@@ -6,9 +6,10 @@ import { UiButton, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
 import type { StoryboardPromptSceneItem } from '@/features/canvas/domain/canvasNodes';
 import { ProviderModelSelect, type ProviderModelOption } from '@/features/canvas/ui/ProviderModelSelect';
 import { askDramaAssistant, extractDramaSceneVideoPrompt } from './dramaAssistantService';
+import { cleanAssistantReply } from './dramaAssistantText';
 import { patchDramaWorkflow, type DramaWorkflow } from './dramaEditorService';
 import { humanizeDramaError } from './dramaErrorMessage';
-import { applyDramaSceneVideoPrompt } from './dramaStoryboardService';
+import { applyDramaSceneVideoPrompt, editableVideoPrompt } from './dramaStoryboardService';
 
 interface Props {
   projectId: string;
@@ -35,7 +36,8 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
   const sending = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const model = models.find(item => item.id === (workflow.assistantModel || initialModel))?.id || models[0]?.id || '';
-  const messages = episodeMessages(workflow, episodeId);
+  const messages = episodeMessages(workflow, episodeId).map(message => message.role === 'assistant' && !message.report
+    ? { ...message, text: cleanAssistantReply(message.text) } : message);
   const lastMessageId = messages[messages.length - 1]?.id;
   const index = Math.max(0, scenes.findIndex(scene => scene.id === targetId));
   const target = scenes[index];
@@ -57,13 +59,17 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
 
   const send = async () => {
     const question = draft.trim();
-    if (!question || sending.current || !model || !isActive()) return;
+    if (!question || sending.current || applying || !model || !isActive()) return;
+    const explicit = /^第\s*(\d+)\s*(?:个)?(?:分镜|镜)/u.exec(question);
+    const selected = explicit ? scenes[Number(explicit[1]) - 1] : target;
+    if (explicit && !selected) { setError(t('dramaStudio.sceneMissing')); return; }
+    if (selected) setTargetId(selected.id);
     sending.current = true;
     setWaiting(true);
     setError('');
     setDraft('');
     try {
-      await askDramaAssistant({ projectId, model, question, episode, episodeId, sceneId: target?.id, isActive });
+      await askDramaAssistant({ projectId, model, question, episode, episodeId, sceneId: selected?.id, isActive });
     } catch (cause) {
       if (isActive()) {
         setDraft(question);
@@ -76,15 +82,15 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
   };
   const apply = async (messageId: string, text: string, mode: 'replace' | 'append') => {
     if (!target || !isActive() || applying) return;
-    if (!model) { setError(t('dramaWorkbench.preview.noModel')); return; }
+    const message = messages.find(item => item.id === messageId);
+    if (!message || (message.sceneId && message.sceneId !== target.id)) return;
+    if (!model && !message.videoDraft) { setError(t('dramaWorkbench.preview.noModel')); return; }
     setApplying({ id: messageId, mode });
     setError('');
     try {
-      // 助手的回复是自由文本（分析、建议、配音说明…），先让模型只抽出这条分镜的视频提示词，
-      // 再写进视频提示词字段；不再把整段对话原文塞进分镜图提示词。
-      const shotText = await extractDramaSceneVideoPrompt({ projectId, model, sceneId: target.id, reply: text, isActive });
+      const shotText = message.videoDraft || await extractDramaSceneVideoPrompt({ projectId, model, sceneId: target.id, reply: text, isActive });
       if (!shotText || !isActive()) return;
-      applyDramaSceneVideoPrompt(projectId, target.id, shotText, mode);
+      applyDramaSceneVideoPrompt(projectId, target.id, shotText, mode, editableVideoPrompt(target));
       setNotice(t('dramaStudio.assistantApplied', { title }));
     } catch (cause) {
       if (isActive()) setError(humanizeDramaError(cause instanceof Error ? cause.message : String(cause)));
@@ -109,7 +115,7 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
     <div className={(expanded ? 'flex' : 'hidden') + ' mt-3 min-h-0 flex-1 flex-col gap-2 lg:flex'}>
       {target && <label className="flex items-center gap-2 text-[11px] text-text-muted">
         <span className="shrink-0">{t('dramaStudio.assistantTarget')}</span>
-        <UiSelect className="!h-8 min-w-0 flex-1 !text-xs" value={target.id} disabled={waiting}
+        <UiSelect className="!h-8 min-w-0 flex-1 !text-xs" value={target.id} disabled={waiting || !!applying}
           onChange={event => setTargetId(event.target.value)}>
           {scenes.map((scene, i) => <option key={scene.id} value={scene.id}>#{i + 1} {scene.title}</option>)}
         </UiSelect>
@@ -119,9 +125,16 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
         {messages.map(message => <div key={message.id} className={'rounded-lg p-2 text-xs leading-5 ' +
           (message.role === 'user' ? 'ml-4 bg-accent/10' : 'bg-surface-dark')}>
           <p className="mb-1 text-[11px] text-text-muted">{t(message.role === 'user' ? 'dramaStudio.you' : 'dramaStudio.assistantTitle')}</p>
-          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p>
+          {!message.report && message.role === 'assistant' && message.text.length > 260
+            ? <details><summary className="cursor-pointer [overflow-wrap:anywhere]">{message.text.slice(0, 100)}… <span className="text-accent">{t('dramaStudio.expandReply')}</span></summary>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text.slice(100)}</p></details>
+            : <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text || t('dramaStudio.emptyAssistantReply')}</p>}
+          {message.videoDraft && <details className="mt-2">
+            <summary className="cursor-pointer text-accent">{t('dramaStudio.previewDraft')}</summary>
+            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{message.videoDraft}</p>
+          </details>}
           {message.role === 'assistant' && <div className="mt-2 flex flex-wrap gap-1 border-t border-border-dark pt-2">
-            {target && !message.report && <>
+            {target && !message.report && message.text && (!message.sceneId || (message.sceneId === target.id && message.videoDraft)) && <>
               <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'replace')}>
                 <Replace size={11} />{t(applying?.id === message.id && applying.mode === 'replace' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyReplace')}</button>
               <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'append')}>
@@ -130,14 +143,14 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
                 if (isActive()) setNotice(onRegenerate(target.id) ? t('dramaStudio.assistantQueued', { title }) : t('dramaStudio.taskDuplicated'));
               }}><RefreshCw size={11} />{t('dramaStudio.assistantRegenerate')}</button>
             </>}
-            <button type="button" className={action} onClick={() => void copy(message.text)}><Copy size={11} />{t('nodeToolbar.copy')}</button>
+            <button type="button" className={action} onClick={() => void copy(message.videoDraft || message.text)}><Copy size={11} />{t('nodeToolbar.copy')}</button>
           </div>}
         </div>)}
       </div>
       {notice && <p role="status" className="truncate text-xs text-emerald-400">{notice}</p>}
       <ProviderModelSelect ariaLabel={t('dramaStudio.assistantModel')} models={models} value={model} disabled={waiting || !models.length}
         placeholder={model ? undefined : t('dramaWorkbench.preview.noModel')} onChange={assistantModel => patchDramaWorkflow(projectId, { assistantModel })} />
-      <UiTextArea rows={3} value={draft} disabled={waiting} aria-label={t('dramaStudio.assistantInput')}
+      <UiTextArea rows={4} className="shrink-0" value={draft} disabled={waiting} aria-label={t('dramaStudio.assistantInput')}
         placeholder={t('dramaStudio.assistantPlaceholder')} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           if (!event.nativeEvent.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {

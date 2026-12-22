@@ -31,6 +31,12 @@ $Python = & (Join-Path $PSScriptRoot "resolve-backend-python.ps1")
 if (-not $Python) { exit 1 }
 
 $ok = $true
+$ok = (Run-Step "Video retry and recovery" { node scripts/check-video-recovery.mjs }) -and $ok
+$ok = (Run-Step "Drama assistant" { node scripts/check-drama-assistant.mjs }) -and $ok
+$ok = (Run-Step "Storyboard prompts" { node scripts/check-storyboard-prompts.mjs }) -and $ok
+if (Test-Path '../*/done-hub-local/media888/core.mjs') {
+  $ok = (Run-Step "Huayi video catalog and gateway" { node scripts/check-huayi-media.mjs }) -and $ok
+}
 $ok = (Run-Step "Frontend TypeScript" { npm.cmd exec tsc -- --noEmit }) -and $ok
 $ok = (Run-Step "Backend static structure" { & $Python .\scripts\backend-static-check.py }) -and $ok
 $ok = (Run-Step "Backend Python compile" { & $Python -m compileall .\backend .\scripts\backend-smoke-test.py .\scripts\backend-static-check.py .\scripts\backend-env-check.py }) -and $ok

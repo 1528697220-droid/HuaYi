@@ -70,6 +70,14 @@ export const CanvasNodeImage = memo(({
     <img
       {...props}
       src={src}
+      onError={(event) => {
+        const image = event.currentTarget;
+        if (viewerSourceUrl && image.getAttribute('src') !== viewerSourceUrl) {
+          image.src = viewerSourceUrl;
+          return;
+        }
+        props.onError?.(event);
+      }}
       decoding={props.decoding ?? 'async'}
       data-viewer-src={
         typeof viewerSourceUrl === 'string' && viewerSourceUrl.trim().length > 0

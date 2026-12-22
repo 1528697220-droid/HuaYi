@@ -778,7 +778,7 @@ pub async fn submit_generate_image_job(
             let result = match job_timeout_ms {
                 Some(timeout_ms) => match tokio::time::timeout(
                     Duration::from_millis(timeout_ms),
-                    generate_custom_openai_image(request),
+                    generate_custom_openai_image(request, None),
                 )
                 .await
                 {
@@ -788,7 +788,7 @@ pub async fn submit_generate_image_job(
                         timeout_ms / 1000
                     )),
                 },
-                None => generate_custom_openai_image(request).await,
+                None => generate_custom_openai_image(request, Some((&app_handle, &spawned_job_id))).await,
             };
             let update_result = match result {
                 Ok(image_source) => update_generation_job(
@@ -927,6 +927,8 @@ pub async fn submit_generate_image_job(
 pub async fn get_generate_image_job(
     app: AppHandle,
     job_id: String,
+    huayi_api_key: Option<String>,
+    resume_video: Option<bool>,
 ) -> Result<GenerationJobStatusDto, String> {
     let maybe_record = get_generation_job(&app, job_id.as_str())?;
     let Some(mut record) = maybe_record else {
@@ -938,8 +940,39 @@ pub async fn get_generate_image_job(
         });
     };
 
-    if record.status == "succeeded" || record.status == "failed" {
+    let may_resume = |row: &GenerationJobRecord| resume_video == Some(true)
+        && row.provider_id == "custom-huayi" && row.resumable && row.status == "failed"
+        && row.error.as_deref().is_some_and(|message| message.starts_with("视频查询待核实"));
+    if record.status == "succeeded" || (record.status == "failed" && !may_resume(&record)) {
         return Ok(dto_from_record(&record));
+    }
+
+    if record.provider_id == "custom-huayi" {
+        // The submit worker may have finished or saved a receipt since the first read.
+        let mut active = active_non_resumable_job_ids().write().await;
+        if active.contains(&job_id) {
+            return Ok(dto_from_record(&record));
+        }
+        record = get_generation_job(&app, &job_id)?.ok_or("job not found")?;
+        if may_resume(&record) {
+            update_generation_job(&app, &job_id, "running", None, None)?;
+            record.status = "running".into();
+            record.error = None;
+        }
+        if record.status != "running" {
+            return Ok(dto_from_record(&record));
+        }
+        if record.resumable {
+            let task = record.external_task_id.as_deref()
+                .filter(|id| huayi_video::valid_id(id)).ok_or("missing external task id")?;
+            let Some(key) = huayi_api_key.filter(|key| !key.trim().is_empty()) else {
+                record.error = Some("请登录原账号，画布会继续查询原视频任务。".into());
+                return Ok(dto_from_record(&record));
+            };
+            active.insert(job_id.clone());
+            huayi_video::resume(app, job_id, task.to_owned(), key);
+            return Ok(dto_from_record(&record));
+        }
     }
 
     if !record.resumable {
@@ -1128,7 +1161,7 @@ async fn generate_image_inner(app: AppHandle, request: GenerateRequestDto) -> Re
     }
 
     if request.model.starts_with("custom-") || should_use_custom_openai_route(&request) {
-        return generate_custom_openai_image(request).await.map_err(truncate_for_ui);
+        return generate_custom_openai_image(request, None).await.map_err(truncate_for_ui);
     }
 
     let registry = get_registry();
@@ -4939,7 +4972,8 @@ async fn poll_custom_video_task(
     let mut last_value: Option<Value> = None;
     let mut last_error: Option<String> = None;
 
-    for _ in 0..attempts {
+    let mut failures = 0;
+    'poll: for _ in 0..attempts {
         let mut should_wait = false;
         let mut completed_without_url = false;
         for endpoint in &endpoints {
@@ -4959,6 +4993,13 @@ async fn poll_custom_video_task(
             };
 
             let status = response.status();
+            if huayi_video::transient(status.as_u16()) {
+                failures += 1;
+                let after = response.headers().get("retry-after")
+                    .and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or_default();
+                tokio::time::sleep(Duration::from_secs(huayi_video::delay(failures, after))).await;
+                continue 'poll;
+            }
             let response_text = response.text().await.unwrap_or_default();
             if !status.is_success() {
                 if status.as_u16() == 404 || status.as_u16() == 405 {
@@ -4983,10 +5024,15 @@ async fn poll_custom_video_task(
                 ));
             }
 
-            let value = parse_provider_json_response(
+            let Ok(value) = parse_provider_json_response(
                 &response_text,
                 &format!("Custom provider video task poll {}", endpoint),
-            )?;
+            ) else {
+                failures += 1;
+                tokio::time::sleep(Duration::from_secs(huayi_video::delay(failures, 0))).await;
+                continue 'poll;
+            };
+            failures = 0;
             last_error = None;
             last_value = Some(value.clone());
 
@@ -5889,6 +5935,10 @@ async fn poll_grsai_draw_result(
 
 #[path = "grsai_generate.rs"]
 mod grsai_generate;
+#[path = "huayi_audio.rs"]
+mod huayi_audio;
+#[path = "huayi_video.rs"]
+mod huayi_video;
 #[path = "jik_media.rs"]
 mod jik_media;
 
@@ -5897,7 +5947,10 @@ pub async fn get_jik_model_prices(api_key: String) -> Result<Value, String> {
     jik_media::prices(api_key.trim()).await
 }
 
-async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<String, String> {
+async fn generate_custom_openai_image(
+    request: GenerateRequestDto,
+    job: Option<(&AppHandle, &str)>,
+) -> Result<String, String> {
     let extra = request.extra_params.as_ref();
     let mut base_url = extra
         .and_then(|params| params.get("custom_provider_base_url"))
@@ -6490,14 +6543,20 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
             body["output_format"] = Value::String(output_format);
         }
     } else if huayi && media_type == "video" {
+        // 仅在华艺最终请求中编码一次，不能把角色音色的本机路径发给网关。
+        let audios = huayi_audio::prepare(&reference_audios).await?;
         body = serde_json::json!({
             "model": request_model, "prompt": request.prompt, "ratio": request.aspect_ratio,
             "resolution": request.size,
             "seconds": body.get("duration_seconds").or_else(|| body.get("duration")).or_else(|| body.get("seconds")),
             "generation_mode": string_extra_param(request.extra_params.as_ref(), "video_generation_mode"),
-            "images": reference_images, "videos": reference_videos, "audios": reference_audios
+            "images": reference_images, "videos": reference_videos, "audios": audios
         });
+        if !audios.is_empty() {
+            huayi_audio::check_request_size(&body)?;
+        }
     }
+    let huayi_video = huayi && media_type == "video";
     let (mut status_code, mut response_text) = if is_apimart_image {
         let first = send_apimart_image_json_request(&client, &endpoint, api_key, &body).await?;
         if is_apimart_json_truncation_error(first.0, &first.1) {
@@ -6512,14 +6571,16 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
         let mut last_send_error: Option<reqwest::Error> = None;
         let mut outcome: Option<(u16, String)> = None;
         for attempt in 0..3u32 {
-            match client
+            let mut post = client
                 .post(&endpoint)
                 .header("Authorization", format!("Bearer {}", api_key))
                 .header("Content-Type", "application/json")
-                .json(&body)
-                .send()
-                .await
-            {
+                .json(&body);
+            if huayi_video {
+                let id = job.map(|(_, id)| id.to_owned()).unwrap_or_else(|| Uuid::new_v4().to_string());
+                post = post.header("Idempotency-Key", id);
+            }
+            match post.send().await {
                 Ok(response) => {
                     let status = response.status().as_u16();
                     let response_text = response.text().await.unwrap_or_default();
@@ -6531,7 +6592,7 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
                     // 供应商不可能已经建任务并计费。
                     // 读超时 / 响应中断一律不重发——请求可能已经到达并被受理，
                     // 再发一次就是重复扣费。
-                    let retryable = error.is_connect();
+                    let retryable = !huayi_video && error.is_connect();
                     last_send_error = Some(error);
                     if retryable && attempt < 2 {
                         tokio::time::sleep(Duration::from_millis(900)).await;
@@ -6545,7 +6606,7 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
         // 代理端口还在监听，但上游连不通。此时绕过系统代理直连再试一次，
         // 免得用户必须手动关掉 VPN 才能生成。
         // 只在连接阶段失败时才直连重发，读超时一律不重发（避免重复计费）。
-        if outcome.is_none()
+        if !huayi_video && outcome.is_none()
             && last_send_error
                 .as_ref()
                 .map(|error| error.is_connect())
@@ -6574,6 +6635,7 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
         }
         match outcome {
             Some(pair) => pair,
+            None if huayi_video => return Err(huayi_video::UNCONFIRMED.into()),
             None => {
                 let mut message = last_send_error
                     .as_ref()
@@ -6598,7 +6660,10 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
     // 网关（首领AI 等 New API 系）只接受公网 HTTPS 素材：
     // 本地图片/音色会被拒（Public HTTPS reference URL required）。
     // 此时去掉全部参考素材再试一次，至少保证这条分镜能出片，而不是整单卡死。
-    if !(200..300).contains(&status_code) && requires_public_reference_url(&response_text) {
+    if !(200..300).contains(&status_code)
+        && !(huayi && media_type == "video")
+        && requires_public_reference_url(&response_text)
+    {
         let mut fallback_body = body.clone();
         if strip_reference_media_from_body(&mut fallback_body) {
             if let Ok(response) = client
@@ -6689,6 +6754,24 @@ async fn generate_custom_openai_image(request: GenerateRequestDto) -> Result<Str
         }
     }
 
+    if huayi_video && base_url == huayi_video::BASE && request.model.starts_with("custom-huayi/") {
+        let value = serde_json::from_str::<Value>(&response_text).ok();
+        if let Some(id) = value.as_ref().and_then(|v| v.get("id")).and_then(Value::as_str)
+            .filter(|id| huayi_video::valid_id(id))
+        {
+            if let Some((app, local_id)) = job {
+                if let Err(error) = open_db(app).and_then(|db| huayi_video::save(&db, local_id, id)) {
+                    // The server accepted this task. Keep fetching it even if local storage is unavailable.
+                    tracing::warn!("Could not persist video receipt: {}", error);
+                }
+            }
+            return huayi_video::poll(api_key, id, job).await;
+        }
+        if huayi_video::transient(status_code) || ((200..300).contains(&status_code)
+            && value.as_ref().and_then(find_first_video_url).is_none()) {
+            return Err(huayi_video::UNCONFIRMED.into());
+        }
+    }
     if !(200..300).contains(&status_code) {
         if let Some(provider_error) =
             find_provider_error_message_from_text(&response_text, &provider_label)
@@ -7694,10 +7777,7 @@ async fn generate_custom_openai_text_once(
         .or_else(|| find_first_text_in_value(&value));
     text.filter(|result| !result.trim().is_empty())
         .ok_or_else(|| {
-            CustomTextAttemptError::Fatal(format!(
-                "No text content in custom provider response: {}",
-                value
-            ))
+            CustomTextAttemptError::Fatal("模型未返回正式答复，请调整问题或更换文本模型。".into())
         })
 }
 
@@ -7721,8 +7801,13 @@ fn custom_stream_text_is_complete(text: &str) -> bool {
     true
 }
 
-/// 读取 OpenAI 兼容的 SSE 流：只累加 content（忽略 reasoning_content），
-/// 结束时返回拼接后的正文；如果只有推理内容没有正文，才退回推理文本。
+fn final_chat_content(content: String) -> Result<String, CustomTextAttemptError> {
+    if content.trim().is_empty() {
+        return Err(CustomTextAttemptError::Fatal("模型未返回正式答复，请调整问题或更换文本模型。".into()));
+    }
+    Ok(content)
+}
+
 async fn read_custom_openai_text_stream(
     response: reqwest::Response,
     provider_label: &str,
@@ -7730,9 +7815,8 @@ async fn read_custom_openai_text_stream(
     use futures_util::StreamExt;
 
     let mut stream = response.bytes_stream();
-    let mut pending = String::new();
+    let mut pending = Vec::<u8>::new();
     let mut content = String::new();
-    let mut reasoning = String::new();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|error| {
             CustomTextAttemptError::Retryable(format!(
@@ -7740,10 +7824,10 @@ async fn read_custom_openai_text_stream(
                 provider_label, error
             ))
         })?;
-        pending.push_str(&String::from_utf8_lossy(&chunk));
+        pending.extend_from_slice(&chunk);
         loop {
-            let Some(position) = pending.find('\n') else { break };
-            let line = pending[..position].trim().to_string();
+            let Some(position) = pending.iter().position(|byte| *byte == b'\n') else { break };
+            let line = String::from_utf8_lossy(&pending[..position]).trim().to_string();
             pending.drain(..=position);
             let Some(data) = line.strip_prefix("data:") else { continue };
             let data = data.trim();
@@ -7751,7 +7835,7 @@ async fn read_custom_openai_text_stream(
                 continue;
             }
             if data == "[DONE]" {
-                return Ok(if content.trim().is_empty() { reasoning } else { content });
+                return final_chat_content(content);
             }
             let Ok(value) = serde_json::from_str::<Value>(data) else { continue };
             if let Some(provider_error) = find_provider_error_message(&value, 0, provider_label) {
@@ -7760,12 +7844,10 @@ async fn read_custom_openai_text_stream(
             let Some(delta) = value.pointer("/choices/0/delta") else { continue };
             if let Some(text) = delta.get("content").and_then(Value::as_str) {
                 content.push_str(text);
-            } else if let Some(text) = delta.get("reasoning_content").and_then(Value::as_str) {
-                reasoning.push_str(text);
             }
         }
     }
-    let text = if content.trim().is_empty() { reasoning } else { content };
+    let text = final_chat_content(content)?;
     if custom_stream_text_is_complete(&text) {
         return Ok(text);
     }
@@ -8316,6 +8398,12 @@ fn greatest_common_divisor(mut a: u32, mut b: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn empty_chat_content_never_becomes_a_reply() {
+        assert!(super::final_chat_content("  ".into()).is_err());
+        assert_eq!(super::final_chat_content("正文".into()).ok().as_deref(), Some("正文"));
+    }
+
     use super::{
         apply_apimart_image_body_compat, apply_apimart_video_body_compat,
         build_apimart_minimal_image_body, build_custom_video_poll_endpoints,

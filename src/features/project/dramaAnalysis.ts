@@ -36,7 +36,7 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError();
 }
 
-export async function createDramaTextGenerator(modelId?: string, signal?: AbortSignal) {
+export async function createDramaTextGenerator(modelId?: string, signal?: AbortSignal, assistant = false) {
   throwIfAborted(signal);
   const settings = useSettingsStore.getState();
   const model = listTextModels(settings.customApiProviders, settings.providerEnabled).find((item) => item.id === modelId);
@@ -51,7 +51,9 @@ export async function createDramaTextGenerator(modelId?: string, signal?: AbortS
   // RunningHub 的 deepseek 系模型默认会产出上万推理 token，单集分析轻易顶到 180 秒超时；
   // 分镜/素材提取是规则驱动的结构化输出，关掉思考后同一集从 ~180s 降到 ~10s。
   // max_tokens 给足，避免长分镜 JSON 被截断成半截对象。
-  const extraParams = model.providerId === 'runninghub'
+  const extraParams = assistant && /deepseek-v4/i.test(request.requestModel) && model.providerId === 'custom-huayi'
+    ? { ...baseExtraParams, thinking: { type: 'disabled' }, max_tokens: 2400 }
+    : model.providerId === 'runninghub'
     ? { ...baseExtraParams, thinking: { type: 'disabled' }, max_tokens: 8000 }
     : baseExtraParams;
   await awaitWithAbort(canvasAiGateway.setApiKey(model.providerId, key), signal);
@@ -125,11 +127,7 @@ export async function analyzeDramaAssets(draft: DramaScriptDraft, onProgress?: (
   return { assets: Array.from(unique.values()), episodes, setup, duplicates };
 }
 
-export async function analyzeEpisodeStoryboard(
-  generate: (prompt: string) => Promise<string>, episode: ScriptSegmentItem, assets: SubjectAssetItem[], isActive: () => boolean,
-  options: { rule?: string; seconds?: number; style?: string } = {},
-) {
-  const scenes: StoryboardPromptSceneItem[] = [];
+export function storyboardContext(assets: SubjectAssetItem[], options: { rule?: string; seconds?: number; style?: string }) {
   /**
    * 素材清单里要把「场景视角」也列出来（variantOf 指向主素材）。
    * 以前只给主素材名，模型根本不知道有「檐下雪院」这种视角，分镜里自然只会写主场景。
@@ -150,18 +148,12 @@ export async function analyzeEpisodeStoryboard(
   const shotSeconds = Math.round((options.seconds && options.seconds > 0 ? options.seconds : 5) * 10) / 10;
   const rule = resolveDramaStoryboardRule(options.rule);
   const preset = matchDramaStoryboardRulePreset(rule);
-  const plan = preset === 'custom' ? undefined : { max: MAX_STORYBOARD_SECONDS };
-  const episodeText = stripSetupFromEpisodeText(episode.text);
   // 只有配了音色的角色才能写「@角色使用@角色音色说」，没音色的角色写了也绑不上，先告诉模型
   const voicedRoles = assets.filter((asset) => asset.type === 'role' && asset.voiceUrl?.trim()).map((asset) => asset.name);
   const voiceNote = voicedRoles.length
     ? `【可用音色】以下角色已配好音色，台词与旁白只能用这些角色的音色：${voicedRoles.join('、')}。`
     : '【可用音色】无。不要写音色引用。';
-  for (const part of scriptParts(episodeText, 2200)) {
-    if (!isActive()) break;
-    const previous = scenes[scenes.length - 1];
-    const previousShots = previous?.shots ?? [];
-    const prompt = [
+  const context = [
       rule,
       rule.includes('【单镜时长】') ? `【单镜时长】${shotSeconds}秒` : '',
       preset === 'custom' && rule.includes('【视频参数】') ? `【视频参数】单镜头时长参考：${shotSeconds}秒` : '',
@@ -170,6 +162,24 @@ export async function analyzeEpisodeStoryboard(
       voiceNote,
       variantNote,
       !rule.includes('referenceNames') ? 'referenceNames为本条角色、场景和道具的素材原名数组。' : '',
+  ].filter(Boolean).join('\n\n');
+  return { context, preset };
+}
+
+export async function analyzeEpisodeStoryboard(
+  generate: (prompt: string) => Promise<string>, episode: ScriptSegmentItem, assets: SubjectAssetItem[], isActive: () => boolean,
+  options: { rule?: string; seconds?: number; style?: string } = {},
+) {
+  const scenes: StoryboardPromptSceneItem[] = [];
+  const { context, preset } = storyboardContext(assets, options);
+  const plan = preset === 'custom' ? undefined : { max: MAX_STORYBOARD_SECONDS };
+  const episodeText = stripSetupFromEpisodeText(episode.text);
+  for (const part of scriptParts(episodeText, 2200)) {
+    if (!isActive()) break;
+    const previous = scenes[scenes.length - 1];
+    const previousShots = previous?.shots ?? [];
+    const prompt = [
+      context,
       `【本集】${episode.title}`,
       previous ? `【上一段落点，仅供衔接，不重复生成】${(previousShots[previousShots.length - 1] || previous.prompt).slice(-300)}` : '',
       `【原文片段】\n${part}`,

@@ -1,4 +1,4 @@
-// 华艺 API 在线型号快照（3088 /studio/state，抓取于 2026-12-19）。
+// 华艺 API 在线型号快照（3088 /studio/state，视频更新于 2026-12-21）。
 // 登录后会以 /studio/state 实时同步覆盖；此快照仅在首次登录且接口暂时不可用时兜底。
 export interface HuayiModelSnapshot {
   id: string;
@@ -31,73 +31,507 @@ export interface HuayiModelSnapshot {
 export const HUAYI_FALLBACK_MODELS: HuayiModelSnapshot[] = [
   {
     "id": "C5-happywan-1080p",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
     "price": 4500,
+    "kind": "video",
+    "resolution": "1080p",
     "min": 2,
     "max": 45,
-    "resolution": "1080p"
+    "unit": "秒",
+    "online": true,
+    "refs": [
+      50,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false
   },
   {
     "id": "C3-happywan4-720p-sec",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
     "price": 2500,
+    "kind": "video",
+    "resolution": "720p",
     "min": 4,
     "max": 45,
-    "resolution": "720p",
-    "format": "c3"
+    "limit": 45000,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9",
+      "auto"
+    ],
+    "format": "c3",
+    "refs": [
+      50,
+      0,
+      10
+    ],
+    "refTotal": 50,
+    "audioNeedsVisual": true
   },
   {
     "id": "C3-seedance2.5-flash-480p",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
     "price": 2300,
+    "kind": "video",
+    "resolution": "480p",
     "min": 4,
     "max": 30,
-    "resolution": "480p",
-    "format": "c3"
+    "unit": "秒",
+    "online": true,
+    "format": "c3",
+    "refs": [
+      10,
+      5,
+      5
+    ],
+    "refTotal": 10
   },
   {
     "id": "C3-happywan4-1080p-sec",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 4000,
+    "price": 4200,
+    "kind": "video",
+    "resolution": "1080p",
     "min": 4,
     "max": 45,
-    "resolution": "1080p",
-    "format": "c3"
+    "limit": 45000,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9",
+      "auto"
+    ],
+    "format": "c3",
+    "refs": [
+      50,
+      0,
+      10
+    ],
+    "refTotal": 50,
+    "audioNeedsVisual": true
   },
   {
     "id": "C3-seedance2.0-720p",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
     "price": 3000,
+    "kind": "video",
+    "resolution": "720p",
     "min": 4,
     "max": 15,
-    "resolution": "720p",
-    "format": "c3"
+    "unit": "秒",
+    "online": true,
+    "format": "c3",
+    "refs": [
+      9,
+      3,
+      3
+    ],
+    "refTotal": 9,
+    "audioNeedsVisual": true
   },
   {
     "id": "C5-happywan-480p",
-    "kind": "video",
     "provider": "888",
-    "online": true,
-    "unit": "秒",
     "price": 1500,
+    "kind": "video",
+    "resolution": "480p",
     "min": 2,
     "max": 45,
-    "resolution": "480p"
+    "unit": "秒",
+    "online": true,
+    "refs": [
+      50,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false
+  },
+  {
+    "id": "C3-seedance2.0-480p",
+    "provider": "888",
+    "price": 2500,
+    "kind": "video",
+    "resolution": "480p",
+    "min": 4,
+    "max": 15,
+    "unit": "秒",
+    "online": true,
+    "format": "c3",
+    "refs": [
+      9,
+      3,
+      3
+    ],
+    "refTotal": 9,
+    "audioNeedsVisual": true
+  },
+  {
+    "id": "C3-seedance2.0-1080p",
+    "provider": "888",
+    "price": 6000,
+    "kind": "video",
+    "resolution": "1080p",
+    "min": 4,
+    "max": 15,
+    "unit": "秒",
+    "online": true,
+    "format": "c3",
+    "refs": [
+      9,
+      3,
+      3
+    ],
+    "refTotal": 9,
+    "audioNeedsVisual": true
+  },
+  {
+    "id": "C3-happywan4-480p-call",
+    "provider": "888",
+    "price": 44000,
+    "kind": "video",
+    "resolution": "480p",
+    "min": 4,
+    "max": 45,
+    "limit": 45000,
+    "unit": "条",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9",
+      "auto"
+    ],
+    "format": "c3",
+    "refs": [
+      50,
+      0,
+      10
+    ],
+    "refTotal": 50,
+    "audioNeedsVisual": true
+  },
+  {
+    "id": "C5-happywan-720p",
+    "provider": "888",
+    "price": 2800,
+    "kind": "video",
+    "resolution": "720p",
+    "min": 2,
+    "max": 45,
+    "unit": "秒",
+    "online": true,
+    "refs": [
+      50,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false
+  },
+  {
+    "id": "C3-happywan4-720p-call",
+    "provider": "888",
+    "price": 100000,
+    "kind": "video",
+    "resolution": "720p",
+    "min": 4,
+    "max": 45,
+    "limit": 45000,
+    "unit": "条",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9",
+      "auto"
+    ],
+    "format": "c3",
+    "refs": [
+      50,
+      0,
+      10
+    ],
+    "refTotal": 50,
+    "audioNeedsVisual": true
+  },
+  {
+    "id": "C3-seedance2.5-flash-720p",
+    "provider": "888",
+    "price": 2800,
+    "kind": "video",
+    "resolution": "720p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "format": "c3",
+    "refs": [
+      10,
+      5,
+      5
+    ],
+    "refTotal": 10
+  },
+  {
+    "id": "pear/call/magi-2/1080p/call",
+    "provider": "pear",
+    "price": 55000,
+    "kind": "video",
+    "resolution": "1080P",
+    "min": 4,
+    "max": 30,
+    "unit": "条",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "21:9",
+      "1:1",
+      "9:16"
+    ],
+    "requiresImage": false,
+    "raw": "magi-2",
+    "refs": [
+      10,
+      5,
+      5
+    ],
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video",
+      "video2video"
+    ]
+  },
+  {
+    "id": "pear/call/minimax-h3/768p/call",
+    "provider": "pear",
+    "price": 15000,
+    "kind": "video",
+    "resolution": "768P",
+    "min": 4,
+    "max": 15,
+    "unit": "条",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4"
+    ],
+    "requiresImage": false,
+    "raw": "minimax-h3",
+    "refs": [
+      9,
+      3,
+      3
+    ],
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "pear/default/vidu-q4/720p/sec",
+    "provider": "pear",
+    "price": 6000,
+    "kind": "video",
+    "resolution": "720P",
+    "min": 3,
+    "max": 16,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "1:1"
+    ],
+    "requiresImage": true,
+    "raw": "vidu-q4",
+    "refs": [
+      15,
+      0,
+      3
+    ],
+    "videoModes": [
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "seedance-2.5-480p",
+    "provider": "huayi",
+    "price": 1200,
+    "kind": "video",
+    "resolution": "480p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+    ],
+    "raw": "seedance-2.5",
+    "refs": [
+      30,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false,
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "seedance-2.5-720p",
+    "provider": "huayi",
+    "price": 2500,
+    "kind": "video",
+    "resolution": "720p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+    ],
+    "raw": "seedance-2.5",
+    "refs": [
+      30,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false,
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "seedance-2.5-1080p",
+    "provider": "huayi",
+    "price": 5500,
+    "kind": "video",
+    "resolution": "1080p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+    ],
+    "raw": "seedance-2.5",
+    "refs": [
+      30,
+      10,
+      10
+    ],
+    "audioNeedsVisual": false,
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "seedance-2.5-flash-480p",
+    "provider": "huayi",
+    "price": 1000,
+    "kind": "video",
+    "resolution": "480p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+    ],
+    "raw": "seedance-2.5-flash",
+    "refs": [
+      10,
+      5,
+      5
+    ],
+    "audioNeedsVisual": false,
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
+  },
+  {
+    "id": "seedance-2.5-flash-720p",
+    "provider": "huayi",
+    "price": 1400,
+    "kind": "video",
+    "resolution": "720p",
+    "min": 4,
+    "max": 30,
+    "unit": "秒",
+    "online": true,
+    "ratios": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+    ],
+    "raw": "seedance-2.5-flash",
+    "refs": [
+      10,
+      5,
+      5
+    ],
+    "audioNeedsVisual": false,
+    "videoModes": [
+      "text2video",
+      "image2video",
+      "reference2video"
+    ]
   },
   {
     "id": "MF-NanoBanana-2.1-HD",
@@ -124,125 +558,6 @@ export const HUAYI_FALLBACK_MODELS: HuayiModelSnapshot[] = [
       "1:8"
     ],
     "limit": 3400
-  },
-  {
-    "id": "C3-seedance2.0-480p",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 2500,
-    "min": 4,
-    "max": 15,
-    "resolution": "480p",
-    "format": "c3"
-  },
-  {
-    "id": "C3-seedance2.0-1080p",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 6000,
-    "min": 4,
-    "max": 15,
-    "resolution": "1080p",
-    "format": "c3"
-  },
-  {
-    "id": "C3-happywan4-480p-call",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "条",
-    "price": 42000,
-    "min": 4,
-    "max": 45,
-    "resolution": "480p",
-    "format": "c3"
-  },
-  {
-    "id": "C5-happywan-720p",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 2800,
-    "min": 2,
-    "max": 45,
-    "resolution": "720p"
-  },
-  {
-    "id": "C5-happywan-720pCall",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "条",
-    "price": 50000,
-    "min": 2,
-    "max": 45,
-    "resolution": "720p",
-    "refs": [
-      50,
-      0,
-      10
-    ]
-  },
-  {
-    "id": "C3-happywan4-480p-sec",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 2000,
-    "min": 4,
-    "max": 45,
-    "resolution": "480p",
-    "format": "c3"
-  },
-  {
-    "id": "C3-happywan4-720p-call",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "条",
-    "price": 100000,
-    "min": 4,
-    "max": 45,
-    "resolution": "720p",
-    "format": "c3"
-  },
-  {
-    "id": "C3-seedance2.5-flash-720p",
-    "kind": "video",
-    "provider": "888",
-    "online": true,
-    "unit": "秒",
-    "price": 2800,
-    "min": 4,
-    "max": 30,
-    "resolution": "720p",
-    "format": "c3"
-  },
-  {
-    "id": "pear/call/happywan/720p/call",
-    "kind": "video",
-    "provider": "pear",
-    "raw": "happywan",
-    "online": true,
-    "unit": "条",
-    "price": 65000,
-    "min": 4,
-    "max": 45,
-    "resolution": "720P",
-    "ratios": [
-      "16:9",
-      "9:16",
-      "1:1",
-      "4:3",
-      "3:4"
-    ],
-    "requiresImage": false
   },
   {
     "id": "pear/default/doubao-seedream-5-0-pro-260628/1k/call",

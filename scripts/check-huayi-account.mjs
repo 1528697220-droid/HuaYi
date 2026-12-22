@@ -57,6 +57,15 @@ try {
   assert.equal(settings.getState().apiKeys['custom-huayi'], 'manually-entered-key');
   await sync(true);
   assert.equal(provider().apiKey, 'manually-entered-key', 'catalog sync must preserve a manual key');
+  const realNow = Date.now;
+  try {
+    const due = realNow() + 3 * 60 * 60 * 1000;
+    Date.now = () => due;
+    await sync();
+    assert.equal(provider().apiKey, 'manually-entered-key', 'automatic refresh must preserve a manual key');
+  } finally {
+    Date.now = realNow;
+  }
 
   const { browserAiGateway } = await load('features/canvas/infrastructure/browserAiGateway.ts');
   for (const method of ['generateText', 'generateImage', 'submitGenerateImageJob']) {
@@ -85,9 +94,12 @@ try {
 
   const migration = settings.persist?.getOptions?.().migrate;
   assert.equal(typeof migration, 'function', 'settings migration should be available for regression checks');
-  const old = await migration({ customApiProviders: [{ id: 'custom-huayi', name: 'Huayi', apiKey: 'legacy-auto-key', baseUrl: 'https://example.test/v1' }], apiKeys: { 'custom-huayi': 'legacy-auto-key' } }, 13);
-  assert.equal(old.customApiProviders.find(item => item.id === 'custom-huayi').apiKey, '');
-  assert.equal(old.apiKeys['custom-huayi'], '');
+  // Upgrades preserve locally configured keys, including older settings stored only in apiKeys.
+  for (const apiKey of ['', 'legacy-local-key']) {
+    const old = await migration({ customApiProviders: [{ id: 'custom-huayi', name: 'Huayi', apiKey, baseUrl: 'https://example.test/v1' }], apiKeys: { 'custom-huayi': 'legacy-local-key' } }, 13);
+    assert.equal(old.customApiProviders.find(item => item.id === 'custom-huayi').apiKey, 'legacy-local-key');
+    assert.equal(old.apiKeys['custom-huayi'], 'legacy-local-key');
+  }
   const manualOld = await migration({ customApiProviders: [{ id: 'custom-huayi', name: 'Huayi', apiKey: 'legacy-manual-key', huayiKeyOwner: '1', baseUrl: 'https://example.test/v1' }] }, 13);
   assert.equal(manualOld.customApiProviders.find(item => item.id === 'custom-huayi').apiKey, 'legacy-manual-key');
   assert.equal('huayiKeyOwner' in manualOld.customApiProviders.find(item => item.id === 'custom-huayi'), false);
@@ -95,7 +107,7 @@ try {
   console.log('PASS fresh login and catalog sync keep key empty');
   console.log('PASS manual key is preserved for requests and replaces stale node values');
   console.log('PASS empty key blocks transport, account switching and registration clear the key');
-  console.log('PASS v13 migration clears auto-injected keys and keeps marked manual keys');
+  console.log('PASS v13 migration preserves local keys and removes obsolete ownership metadata');
 } finally {
   await vite.close();
 }

@@ -6,7 +6,7 @@ import {
   submitGenerateImageJob,
 } from '@/commands/ai';
 import { persistImageLocally } from '@/features/canvas/application/imageData';
-import { useSettingsStore } from '@/stores/settingsStore';
+import { getProviderApiKey, useSettingsStore } from '@/stores/settingsStore';
 
 import type { AiGateway, GenerateImagePayload } from '../application/ports';
 import { grsaiDesktopExtras } from './grsaiParameters';
@@ -145,8 +145,9 @@ export const tauriAiGateway: AiGateway = {
       timeout_ms: imageTimeout(payload),
     });
   },
-  getGenerateImageJob: async (jobId) => {
+  getGenerateImageJob: async (jobId, resumeVideo) => {
     await syncStoredRunningHubApiKeysForPolling();
-    return await getGenerateImageJob(jobId);
+    const { apiKeys, customApiProviders } = useSettingsStore.getState();
+    return await getGenerateImageJob(jobId, getProviderApiKey(apiKeys, customApiProviders, 'custom-huayi'), resumeVideo);
   },
 };

@@ -626,10 +626,12 @@ export async function prepareNodeImage(
     const image = await loadImageElement(normalizedDataUrl);
     const safeMaxDimension = Math.max(64, Math.floor(maxPreviewDimension));
     const previewDataUrl = renderPreviewDataUrl(image, normalizedDataUrl, safeMaxDimension);
-    const previewImagePath =
-      previewDataUrl === normalizedDataUrl
-        ? persistedImagePath
-        : await persistImageLocally(previewDataUrl);
+    let previewImagePath = persistedImagePath;
+    if (previewDataUrl !== normalizedDataUrl) {
+      previewImagePath = isTauri()
+        ? await persistImageSource(previewDataUrl, { preview: true }).catch(() => persistedImagePath)
+        : previewDataUrl;
+    }
 
     console.info(
       `[upload-perf][imageData] prepareNodeImage browser-fallback total=${Math.round(performance.now() - started)}ms`

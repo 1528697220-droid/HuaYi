@@ -10,8 +10,9 @@ export function episodeMessages(history: History, episodeId?: string) {
   return (history.assistantMessages ?? []).filter(item => item.episodeId === episodeId);
 }
 
-export function appendEpisodeMessage(history: History, episodeId: string | undefined, role: Message['role'], text: string, report = false) {
-  const message = { id: crypto.randomUUID(), episodeId, role, text, report, createdAt: new Date().toISOString() };
+export function appendEpisodeMessage(history: History, episodeId: string | undefined, role: Message['role'], text: string, report = false,
+  details?: Pick<Message, 'sceneId' | 'videoDraft'>) {
+  const message = { id: crypto.randomUUID(), episodeId, role, text, report, ...details, createdAt: new Date().toISOString() };
   const others = (history.assistantMessages ?? []).filter(item => item.episodeId !== episodeId);
   return [...others, ...episodeMessages(history, episodeId).slice(-49), message];
 }

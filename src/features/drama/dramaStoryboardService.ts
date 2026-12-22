@@ -8,6 +8,7 @@ import { isUncertainJob } from '@/features/canvas/application/generationOutcome'
 import { normalizeDramaStylePrompt } from '@/features/canvas/application/workflowStyle';
 import { parseDramaDurationSeconds, checkVideoTiming, videoFrameIssue } from './dramaTimeline';
 import { editVideoText, missingDialogueLines } from './dramaDialogue';
+import { appendShots, fitShotTimeline, recoverDuplicateTail } from './dramaAssistantText';
 export { parseDramaDurationSeconds, missingDialogueLines };
 import { prepareNodeImageFromFile } from '@/features/canvas/application/imageData';
 import { buildProviderRuntimeExtraParams, findAvailableMediaModel, listVideoModels } from '@/features/canvas/models';
@@ -149,13 +150,19 @@ export async function generateDramaStoryboardImage(projectId: string, sceneId: s
  * 把助手整理好的视频提示词写进某条分镜的视频提示词（replace 覆盖 / append 追加）。
  * 视频提示词的存储形态是 shots（一镜一行），这里统一走 editVideoText 回写 shots / dialogue。
  */
-export function applyDramaSceneVideoPrompt(projectId: string, sceneId: string, text: string, mode: 'replace' | 'append') {
-  const { storyboard } = currentDrama(projectId);
+export function applyDramaSceneVideoPrompt(projectId: string, sceneId: string, text: string, mode: 'replace' | 'append', expected?: string) {
+  const { storyboard, workflow } = currentDrama(projectId);
   const scene = storyboard?.data.scenes.find((item) => item.id === sceneId);
   if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
   const value = text.trim();
   if (!value) return;
-  const body = mode === 'append' ? [resolveDramaSceneVideoPrompt(scene), value].filter(Boolean).join('\n') : value;
+  if (expected !== undefined && editableVideoPrompt(scene) !== expected) throw new Error(i18n.t('dramaStudio.assistantSceneChanged'));
+  const total = resolveDramaSceneDuration(scene, workflow.videoDuration);
+  const original = recoverDuplicateTail(scene.shots || [], total) || editableVideoPrompt(scene);
+  const timed = expected !== undefined || /^\s*\d+(?:\.\d+)?\s*(?:s|秒)?\s*[-~～—–至到]/iu.test(value);
+  const body = timed
+    ? mode === 'append' && original ? appendShots(original, value, total) : fitShotTimeline(value, total)
+    : mode === 'append' ? [original, value].filter(Boolean).join('\n') : value;
   patchScene(projectId, sceneId, editVideoText(body));
 }
 

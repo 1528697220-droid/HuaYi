@@ -363,7 +363,7 @@ export interface ScriptInputNodeData extends NodeDisplayData {
     /** 分镜首帧图专用比例；为空时跟随画布全局比例 */
     storyboardImageAspectRatio?: string;
     episodeAnalysis?: Array<{ episodeId: string; added: number; skipped: number; role: number; scene: number; tool: number; wholeScript?: boolean }>;
-    assistantMessages?: Array<{ id: string; episodeId?: string; report?: boolean; role: 'user' | 'assistant'; text: string; createdAt: string }>;
+    assistantMessages?: Array<{ id: string; episodeId?: string; sceneId?: string; videoDraft?: string; report?: boolean; role: 'user' | 'assistant'; text: string; createdAt: string }>;
     assistantModel?: string;
     composeJobs?: DramaComposeJobRecord[];
     nodeIds?: { episodes: string; assets: string; storyboard: string };

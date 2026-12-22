@@ -314,6 +314,44 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
   };
   const steps: Exclude<DramaWorkflow['step'], 'style'>[] = ['script', 'assets', 'storyboard', 'compose'];
   const activeStep = workflow.step === 'style' ? 'assets' : workflow.step;
+  const mainRef = useRef<HTMLElement>(null);
+  const [visibleAsset, setVisibleAsset] = useState('');
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main || workflow.step !== 'assets' || filter !== 'all') return;
+    const sections = DRAMA_ASSET_TYPES.map(type => ({ type, node: main.querySelector('#drama-' + type) }));
+    const update = () => {
+      const view = main.getBoundingClientRect();
+      let current = '';
+      let mostVisible = 0;
+      for (const { type, node } of sections) {
+        if (!node) continue;
+        const rect = node.getBoundingClientRect();
+        const height = Math.min(view.bottom, rect.bottom) - Math.max(view.top, rect.top);
+        if (height > mostVisible) {
+          current = type;
+          mostVisible = height;
+        }
+      }
+      setVisibleAsset(current);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(main);
+    if (main.firstElementChild) observer.observe(main.firstElementChild);
+    for (const { node } of sections) if (node) observer.observe(node);
+    main.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      main.removeEventListener('scroll', update);
+    };
+  }, [workflow.step, filter]);
+  const activeShortcut = activeStep === 'assets' ? (filter === 'all' ? visibleAsset : filter) : activeStep;
+  const shortcutProps = (key: string) => ({
+    disabled: busy,
+    'aria-current': activeShortcut === key ? 'location' as const : undefined,
+    className: activeShortcut === key ? '!bg-accent/40 !text-white ring-1 ring-inset ring-accent' : '',
+  });
   const stylePromptText = normalizeDramaStylePrompt(workflow.stylePrompt);
   const selectedDramaStyle = DRAMA_WORKFLOW_STYLE_PRESETS.find((style) => style.prompt === stylePromptText)
     || { id: stylePromptText ? 'custom' : '', label: stylePromptText ? t('dramaStudio.customStyle') : '', prompt: stylePromptText };
@@ -328,15 +366,15 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
           onSelect={selectEpisode} onAdd={addEpisode} onDelete={deleteEpisode} />
       </div>
       <nav className="flex shrink-0 items-center gap-2" aria-label={t('dramaStudio.quickJump')}>
-        {DRAMA_ASSET_TYPES.map((type) => <UiButton key={type} disabled={busy} onClick={() => jump(type)}>{t(`dramaStudio.types.${type}`)}</UiButton>)}
-        <UiButton disabled={busy} onClick={() => go('storyboard')}>{t('dramaStudio.steps.storyboard')}</UiButton>
+        {DRAMA_ASSET_TYPES.map((type) => <UiButton key={type} {...shortcutProps(type)} onClick={() => jump(type)}>{t(`dramaStudio.types.${type}`)}</UiButton>)}
+        <UiButton {...shortcutProps('storyboard')} onClick={() => go('storyboard')}>{t('dramaStudio.steps.storyboard')}</UiButton>
       </nav>
       <div className="flex flex-1 items-center justify-end">
         <UiButton disabled={busy} onClick={onOpenCanvas} className="shrink-0 gap-2"><Layers className="h-4 w-4" />{t('dramaStudio.openCanvas')}</UiButton>
       </div>
     </header>
     <div className="flex min-h-0 flex-1">
-      <aside className="flex w-[100px] shrink-0 flex-col border-r border-border-dark p-2 md:w-[138px] md:p-3">
+      <aside className="flex w-[100px] shrink-0 flex-col border-r border-border-dark p-2 md:w-[138px] md:p-3 xl:w-[clamp(138px,6vw_+_86px,300px)]">
         <div className="shrink-0">
           <p className="px-2 py-3 text-xs text-text-muted">{t('dramaStudio.workflow')}</p>
           {steps.map((step, index) => <button key={step} disabled={busy} onClick={() => go(step)}
@@ -347,8 +385,8 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
         <DramaTaskLog projectId={project.id} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col lg:flex-row">
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5 xl:p-8">
-        <div className={`mx-auto w-full max-w-[1720px] ${workflow.step === 'script' ? 'flex h-full min-h-0 flex-col' : 'space-y-5'}`}>
+      <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 xl:py-8">
+        <div className={`w-full ${workflow.step === 'script' ? 'flex h-full min-h-0 flex-col' : 'space-y-5'}`}>
           {activeSegment && workflowNodes.assets && activeStep !== 'compose'
             && (activeStep !== 'script' || assets.length || scenes.length || reviewedSegment === activeSegment.id) &&
             <DramaRoleReviewBar key={activeSegment.id} episode={activeSegment} scenes={scenes} assets={assets} busy={busy}
@@ -517,7 +555,7 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
             onSelectEpisode={selectEpisode} scenes={scenes} jobs={composeJobs} />}
         </div>
       </main>
-      <aside className="flex max-h-[65vh] shrink-0 flex-col gap-4 overflow-y-auto border-border-dark p-3 lg:max-h-none lg:w-[300px] lg:border-l lg:p-4 2xl:w-[360px]">
+      <aside className="flex max-h-[65vh] shrink-0 flex-col gap-4 overflow-y-auto border-border-dark p-3 lg:max-h-none lg:w-[clamp(300px,14vw_+_146px,640px)] lg:border-l lg:p-4">
         <h2 className="hidden items-center gap-2 text-sm font-semibold lg:flex"><Sparkles className="h-4 w-4" />{t('dramaStudio.analysisTitle')}</h2>
         <UiPanel className="drama-major-panel hidden shrink-0 rounded-xl p-4 lg:block"><p className="mb-3 text-sm">{t(report?.wholeScript ? 'dramaStudio.reportWhole' : report ? 'dramaStudio.analysisComplete' : 'dramaStudio.analysisEmpty')}</p><div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-text-muted">
           {DRAMA_ASSET_TYPES.map((type) => <div key={type} className="flex justify-between gap-2"><span>{t(`dramaStudio.types.${type}`)}</span><span>{type === 'creature' ? 0 : report?.[type] ?? 0}</span></div>)}

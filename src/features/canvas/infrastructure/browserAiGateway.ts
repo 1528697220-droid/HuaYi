@@ -2,6 +2,7 @@
 import { resolveImageDisplayUrl } from '../application/imageData';
 import { generateGrsaiMedia } from './grsaiGenerate';
 import { generateJikMedia } from './jikMedia';
+import { API_BASE_URL } from '@/api/http';
 
 type BrowserGenerationJobStatus = Awaited<ReturnType<AiGateway['getGenerateImageJob']>>;
 type CustomProviderInterfaceTemplate =
@@ -1908,19 +1909,60 @@ function isFailedTaskStatus(status: string): boolean {
   return ['failed', 'error', 'cancelled', 'canceled', 'rejected'].includes(status);
 }
 
+const huayiBase = API_BASE_URL + '/v1';
+const unconfirmedVideo = '视频提交结果待核实，请先查看原任务，勿重复提交。';
+const receiptKey = (jobId: string) => 'huayi:video:' + jobId;
+const validVideoId = (id: unknown): id is string => typeof id === 'string' && /^vid_[A-Za-z0-9_-]{1,124}$/u.test(id);
+const transientVideoError = (code: number) => [408, 425, 429].includes(code) || code >= 500;
+
+async function pollHuayiVideo(base: string, task: string, headers: Record<string, string>, jobId?: string) {
+  const endpoint = base + '/videos/' + task;
+  const get = (content = false) => fetch(toBrowserFetchUrl(endpoint + (content ? '/content' : '')), {
+    method: 'GET', headers, signal: AbortSignal.timeout(content ? 900000 : 30000),
+  }).catch(() => null);
+  let failures = 0;
+  for (let attempt = 0; attempt < 1200; attempt++) {
+    let response = await get();
+    let pending = false;
+    if (response?.ok) {
+      const body = await response.json().catch(() => null);
+      const state = body?.id === task ? findTaskStatus(body) : '';
+      if (isFailedTaskStatus(state) || state === 'expired' || state === 'refunded') {
+        throw new Error('视频任务失败（' + task + '，' + state + '）');
+      }
+      if (state === 'completed') {
+        response = await get(true);
+        if (response?.ok) {
+          const blob = await response.blob().catch(() => null);
+          if (blob?.size && /^(video\/|application\/octet-stream)/i.test(blob.type)) {
+            return 'data:video/mp4;base64,' + await blobToBase64(blob);
+          }
+        }
+      } else {
+        pending = !!state && state !== 'unknown';
+      }
+    }
+    if (response && !response.ok && !transientVideoError(response.status) && response.status !== 409) {
+      throw new Error('视频查询待核实（HTTP ' + response.status + '），请核对原账号及任务记录，勿重复提交。');
+    }
+    failures = pending ? 0 : failures + 1;
+    const retryAfter = Math.min(300, Number(response?.headers.get('retry-after')) || 0);
+    const seconds = Math.max(retryAfter, Math.min(30, 3 * 2 ** Math.max(0, failures - 1)));
+    const job = jobId && browserGenerationJobs.get(jobId);
+    if (job) job.error = pending ? null : '暂未取回视频，' + seconds + ' 秒后继续查询原任务，无需重新生成。';
+    await new Promise(resolve => window.setTimeout(resolve, seconds * 1000));
+  }
+  throw new Error('视频查询待核实，原任务 ' + task + ' 长时间未返回结果，请勿重复提交。');
+}
+
 async function pollCustomVideoTaskResult(input: {
   baseUrl: string;
   endpoint: string;
   headers: Record<string, string>;
   model: string;
   taskId: string;
-  huayi?: boolean;
 }): Promise<string> {
-  const huayiTask = input.huayi && /^vid_[A-Za-z0-9_-]+$/u.test(input.taskId)
-    && input.endpoint === input.baseUrl + '/videos' && input.baseUrl.endsWith('/v1');
-  const endpoints = huayiTask
-    ? [input.endpoint + '/' + encodeURIComponent(input.taskId)]
-    : buildTaskPollEndpoints(input.baseUrl, input.endpoint, input.taskId);
+  const endpoints = buildTaskPollEndpoints(input.baseUrl, input.endpoint, input.taskId);
   // Browser timers may be throttled in background tabs and video generation
   // can exceed the advertised ETA. Allow roughly one hour before giving up.
   const maxAttempts = 1440;
@@ -1959,16 +2001,6 @@ async function pollCustomVideoTaskResult(input: {
         return videoUrl;
       }
       const status = findTaskStatus(value);
-      if (huayiTask && status === 'completed'
-        && (value as { url?: string }).url === '/v1/videos/' + input.taskId + '/content') {
-        // 仅向同一任务的固定下载路径发送鉴权头。
-        const media = await fetch(toBrowserFetchUrl(endpoint + '/content'), { headers: input.headers });
-        if (media.status === 409 || media.status >= 500) break;
-        if (!media.ok) throw new Error('视频下载失败 (' + media.status + ')');
-        const blob = await media.blob();
-        if (!blob.size || !/^(video\/|application\/octet-stream)/i.test(blob.type)) throw new Error('视频文件格式无效');
-        return 'data:video/mp4;base64,' + await blobToBase64(blob);
-      }
       if (isFailedTaskStatus(status)) {
         throw new Error(`自定义视频任务失败（模型：${input.model}）：${JSON.stringify(value).slice(0, 1000)}`);
       }
@@ -2261,7 +2293,7 @@ async function generateApimartMusic(input: {
   );
 }
 
-async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise<string> {
+async function generateCustomOpenAiImage(payload: GenerateImagePayload, jobId?: string): Promise<string> {
   const isMart = payload.model.startsWith('mart/');
   const isTokenMix = payload.model.startsWith('tokenmix/');
   const isGrsai = payload.model.startsWith('grsai/');
@@ -2427,11 +2459,13 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
     Authorization: `Bearer ${apiKey}`,
     ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
   };
+  const huayiVideo = huayi && mediaType === 'video';
   const response = await fetch(toBrowserFetchUrl(endpoint), {
     method: 'POST',
-    headers: requestHeaders,
+    headers: huayiVideo ? { ...requestHeaders, 'Idempotency-Key': jobId || crypto.randomUUID() } : requestHeaders,
     body: body instanceof FormData ? body : JSON.stringify(body),
   }).catch((error) => {
+    if (huayiVideo) throw new Error(unconfirmedVideo);
     throw new Error(
       `网页预览请求供应商失败：${error instanceof Error ? error.message : String(error)}。如果浏览器提示跨域限制，请用桌面版/EXE 测试生成。`
     );
@@ -2439,6 +2473,11 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
+    if (huayiVideo && transientVideoError(response.status)) {
+      const result = await Promise.resolve().then(() => JSON.parse(errorText)).catch(() => null);
+      if (!validVideoId(result?.id)) throw new Error(unconfirmedVideo);
+      return trackHuayiVideo(baseUrl, result.id, requestHeaders, jobId);
+    }
     throw new Error(buildProviderRequestFailureMessage({
       model,
       status: response.status,
@@ -2473,7 +2512,10 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
       url?: string;
       b64_json?: string;
     }>;
-  }>(response, { model, mediaType, endpoint });
+  }>(response, { model, mediaType, endpoint }).catch(error => {
+    if (huayiVideo) throw new Error(unconfirmedVideo);
+    throw error;
+  });
   if (mediaType === 'text') {
     const responseText =
       typeof (value as Record<string, unknown>).output_text === 'string'
@@ -2494,23 +2536,15 @@ async function generateCustomOpenAiImage(payload: GenerateImagePayload): Promise
       return videoUrl;
     }
     const taskId = findTaskId(value);
-    const status = findTaskStatus(value);
-    if (taskId && (!status || isPendingTaskStatus(status))) {
-      return interfaceTemplate === 'apilio-video-generations'
-        ? pollApilioTask({ baseUrl, apiKey, taskId, kind: 'video', model })
-        : pollCustomVideoTaskResult({
-          huayi, baseUrl,
-          endpoint,
-          headers: requestHeaders,
-          model,
-          taskId,
-        });
+    if (huayiVideo) {
+      if (!taskId || !validVideoId(taskId)) throw new Error(unconfirmedVideo);
+      return trackHuayiVideo(baseUrl, taskId, requestHeaders, jobId);
     }
     if (taskId) {
       return interfaceTemplate === 'apilio-video-generations'
         ? pollApilioTask({ baseUrl, apiKey, taskId, kind: 'video', model })
         : pollCustomVideoTaskResult({
-          huayi, baseUrl,
+          baseUrl,
           endpoint,
           headers: requestHeaders,
           model,
@@ -2551,6 +2585,24 @@ function createJobId(): string {
   return `browser-job-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function trackHuayiVideo(base: string, task: string, headers: Record<string, string>, jobId?: string) {
+  if (jobId && base === huayiBase) {
+    try { localStorage.setItem(receiptKey(jobId), task); }
+    catch { console.warn('Video receipt storage unavailable'); }
+  }
+  return pollHuayiVideo(base, task, headers, jobId);
+}
+
+function runBrowserJob(jobId: string, start: () => Promise<string>) {
+  browserGenerationJobs.set(jobId, { job_id: jobId, status: 'running', result: null, error: null });
+  void start().then(result => {
+    browserGenerationJobs.set(jobId, { job_id: jobId, status: 'succeeded', result, error: null });
+  }).catch(error => {
+    browserGenerationJobs.set(jobId, { job_id: jobId, status: 'failed', result: null,
+      error: error instanceof Error ? error.message : String(error) });
+  });
+}
+
 export const browserAiGateway: AiGateway = {
   setApiKey: async () => {
     // 网页预览不需要写入桌面端后端密钥；自定义供应商密钥会随请求一起发送。
@@ -2559,34 +2611,28 @@ export const browserAiGateway: AiGateway = {
   generateText: generateCustomOpenAiImage,
   submitGenerateImageJob: async (payload) => {
     const jobId = createJobId();
-    browserGenerationJobs.set(jobId, {
-      job_id: jobId,
-      status: 'running',
-      result: null,
-      error: null,
-    });
-
-    void generateCustomOpenAiImage(payload)
-      .then((result) => {
-        browserGenerationJobs.set(jobId, {
-          job_id: jobId,
-          status: 'succeeded',
-          result,
-          error: null,
-        });
-      })
-      .catch((error) => {
-        browserGenerationJobs.set(jobId, {
-          job_id: jobId,
-          status: 'failed',
-          result: null,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
+    runBrowserJob(jobId, () => generateCustomOpenAiImage(payload, jobId));
 
     return jobId;
   },
-  getGenerateImageJob: async (jobId) => {
+  getGenerateImageJob: async (jobId, resumeVideo) => {
+    const previous = browserGenerationJobs.get(jobId);
+    if (resumeVideo && previous?.status === 'failed' && previous.error?.startsWith('视频查询待核实')) {
+      browserGenerationJobs.delete(jobId);
+    }
+    if (!browserGenerationJobs.has(jobId)) {
+      let task = '';
+      try { task = localStorage.getItem(receiptKey(jobId)) || ''; } catch { /* storage disabled */ }
+      if (validVideoId(task)) {
+        const { getProviderApiKey, useSettingsStore } = await import('@/stores/settingsStore');
+        const { apiKeys, customApiProviders } = useSettingsStore.getState();
+        const key = getProviderApiKey(apiKeys, customApiProviders, 'custom-huayi');
+        if (!key) return { job_id: jobId, status: 'running', result: null, error: '请登录原账号，画布会继续查询原视频任务。' };
+        if (!browserGenerationJobs.has(jobId)) {
+          runBrowserJob(jobId, () => pollHuayiVideo(huayiBase, task, { Authorization: 'Bearer ' + key }, jobId));
+        }
+      }
+    }
     return browserGenerationJobs.get(jobId) ?? {
       job_id: jobId,
       status: 'not_found',

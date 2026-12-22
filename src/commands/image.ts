@@ -218,8 +218,8 @@ export async function loadImageSourceAsDataUrl(source: string): Promise<string> 
   });
 }
 
-export async function persistImageSource(source: string): Promise<string> {
-  return await invoke('persist_image_source', { source });
+export async function persistImageSource(source: string, options?: { preview: boolean }): Promise<string> {
+  return await invoke('persist_image_source', { source, preview: options?.preview ?? false });
 }
 
 export async function prepareImageSourceForPhotoshop(

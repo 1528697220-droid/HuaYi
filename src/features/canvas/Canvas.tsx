@@ -2570,7 +2570,9 @@ export function Canvas() {
               }, { recordHistory: false });
               if (status?.status !== 'succeeded' || !status.result?.trim()) {
                 updateNodeData(pendingNode.id, {
-                  isGenerating: false, generationJobId: null, generationJobIds: [], generationError: t('ai.unknownSubmission'),
+                  isGenerating: false, generationJobId: null, generationJobIds: [],
+                  generationError: status?.error?.startsWith('视频查询待核实') ? status.error : t('ai.unknownSubmission'),
+                  generationErrorDetails: null,
                 }, { recordHistory: false });
                 persistCanvasSnapshot({ immediate: true });
                 break;
@@ -2617,7 +2619,11 @@ export function Canvas() {
                 const runningErrorPatch: Partial<CanvasNodeData> = {
                   generationErrorDetails: runningErrorMessage,
                 };
-                updateNodeData(pendingNode.id, runningErrorPatch, { recordHistory: false });
+                if (currentData.generationErrorDetails !== runningErrorMessage) {
+                  updateNodeData(pendingNode.id, runningErrorPatch, { recordHistory: false });
+                }
+              } else if (currentNodeType === CANVAS_NODE_TYPES.videoGen && currentData.generationErrorDetails) {
+                updateNodeData(pendingNode.id, { generationErrorDetails: null }, { recordHistory: false });
               }
               await sleep(GENERATION_JOB_POLL_INTERVAL_MS);
               continue;

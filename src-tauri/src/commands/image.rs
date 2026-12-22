@@ -596,7 +596,8 @@ fn clamp_f64(value: f64, min: f64, max: f64) -> f64 {
 }
 
 fn prepare_node_image_from_bytes(
-    app: &AppHandle,
+    images_dir: &Path,
+    cache_root: Option<&Path>,
     bytes: &[u8],
     extension: &str,
     safe_max_dimension: u32,
@@ -614,7 +615,7 @@ fn prepare_node_image_from_bytes(
     let height = raw_height.max(1);
 
     let persist_started = Instant::now();
-    let image_path = persist_image_bytes(app, bytes, extension)?;
+    let image_path = persist_bytes_in(images_dir, bytes, extension)?;
     let persist_elapsed = persist_started.elapsed().as_millis();
     let longest_side = width.max(height);
     let bypass_preview = longest_side <= safe_max_dimension
@@ -665,7 +666,11 @@ fn prepare_node_image_from_bytes(
     resized
         .write_to(&mut preview_buffer, image::ImageFormat::Png)
         .map_err(|e| format!("Failed to encode preview image: {}", e))?;
-    let preview_image_path = persist_image_bytes(app, preview_buffer.get_ref(), "png")?;
+    let preview_image_path = persist_preview_bytes(cache_root, preview_buffer.get_ref(), "png")
+        .unwrap_or_else(|error| {
+            tracing::warn!("Preview cache unavailable, using original: {error}");
+            image_path.clone()
+        });
     let resize_elapsed = resize_started.elapsed().as_millis();
 
     info!(
@@ -706,8 +711,14 @@ pub async fn prepare_node_image_source(
     let resolve_started = Instant::now();
     let (bytes, extension) = resolve_source_bytes(trimmed).await?;
     let resolve_elapsed = resolve_started.elapsed().as_millis();
-    let result =
-        prepare_node_image_from_bytes(&app, &bytes, &extension, safe_max_dimension, "source")?;
+    let result = prepare_node_image_from_bytes(
+        &resolve_images_dir(&app)?,
+        app.path().app_cache_dir().ok().as_deref(),
+        &bytes,
+        &extension,
+        safe_max_dimension,
+        "source",
+    )?;
     info!(
         "prepare_node_image_source resolved: bytes={}, ext={}, resolve_source={}ms, total={}ms",
         bytes.len(),
@@ -737,7 +748,8 @@ pub async fn prepare_node_image_binary(
         .unwrap_or_else(|| "png".to_string());
 
     let result = prepare_node_image_from_bytes(
-        &app,
+        &resolve_images_dir(&app)?,
+        app.path().app_cache_dir().ok().as_deref(),
         &bytes,
         &resolved_extension,
         safe_max_dimension,
@@ -1254,18 +1266,29 @@ fn resolve_images_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|e| format!("Failed to resolve app data dir: {}", e))?;
 
-    let images_dir = app_data_dir.join("images");
-    std::fs::create_dir_all(&images_dir)
-        .map_err(|e| format!("Failed to create images dir: {}", e))?;
-
-    Ok(images_dir)
+    Ok(app_data_dir.join("images"))
 }
 
 fn persist_image_bytes(app: &AppHandle, bytes: &[u8], extension: &str) -> Result<String, String> {
-    let images_dir = resolve_images_dir(app)?;
+    persist_bytes_in(&resolve_images_dir(app)?, bytes, extension)
+}
+
+fn persist_preview_bytes(
+    cache_root: Option<&Path>,
+    bytes: &[u8],
+    extension: &str,
+) -> Result<String, String> {
+    let dir = cache_root
+        .ok_or("Missing app cache directory")?
+        .join("image-previews");
+    persist_bytes_in(&dir, bytes, extension)
+}
+
+fn persist_bytes_in(dir: &Path, bytes: &[u8], extension: &str) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create image directory: {e}"))?;
     let digest = md5::compute(bytes);
     let filename = format!("{:x}.{}", digest, normalize_extension(extension));
-    let output_path = images_dir.join(filename);
+    let output_path = dir.join(filename);
 
     if !output_path.exists() {
         std::fs::write(&output_path, bytes)
@@ -1603,24 +1626,25 @@ pub async fn embed_storyboard_image_metadata(
 }
 
 #[tauri::command]
-pub async fn persist_image_source(app: AppHandle, source: String) -> Result<String, String> {
+pub async fn persist_image_source(
+    app: AppHandle,
+    source: String,
+    preview: Option<bool>,
+) -> Result<String, String> {
     let trimmed = source.trim();
     if trimmed.is_empty() {
         return Err("Image source is empty".to_string());
     }
 
     let (bytes, extension) = resolve_source_bytes(trimmed).await?;
-    let images_dir = resolve_images_dir(&app)?;
-    let digest = md5::compute(&bytes);
-    let filename = format!("{:x}.{}", digest, extension);
-    let output_path = images_dir.join(filename);
-
-    if !output_path.exists() {
-        std::fs::write(&output_path, bytes)
-            .map_err(|e| format!("Failed to persist image source: {}", e))?;
+    if preview == Some(true) {
+        return persist_preview_bytes(
+            app.path().app_cache_dir().ok().as_deref(),
+            &bytes,
+            &extension,
+        );
     }
-
-    Ok(output_path.to_string_lossy().to_string())
+    persist_image_bytes(&app, &bytes, &extension)
 }
 
 #[tauri::command]
@@ -2106,4 +2130,50 @@ pub async fn load_image_source_as_data_url(source: String) -> Result<String, Str
     };
     let base64_data = STANDARD.encode(&bytes);
     Ok(format!("data:{};base64,{}", mime, base64_data))
+}
+
+#[cfg(test)]
+mod preview_storage_tests {
+    use super::*;
+
+    #[test]
+    fn separates_previews_and_keeps_original_when_cache_is_unavailable() {
+        let root = std::env::temp_dir().join(format!("huayi-images-{}", uuid::Uuid::new_v4()));
+        let images = root.join("images");
+        let cache = root.join("cache");
+        let mut buffer = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(2304, 1296)
+            .write_to(&mut buffer, image::ImageFormat::Png)
+            .unwrap();
+        let prepare = |cache_root: Option<&Path>| {
+            prepare_node_image_from_bytes(&images, cache_root, buffer.get_ref(), "png", 512, "test")
+                .unwrap()
+        };
+        let result = prepare(Some(&cache));
+        let original = Path::new(&result.image_path);
+        let preview = Path::new(&result.preview_image_path);
+        assert_eq!(original.parent().unwrap(), images);
+        assert_eq!(std::fs::read(original).unwrap(), *buffer.get_ref());
+        assert_eq!(preview.parent().unwrap(), cache.join("image-previews"));
+        assert_eq!(image::image_dimensions(preview).unwrap(), (512, 288));
+        assert_eq!(
+            prepare(Some(original)).preview_image_path,
+            result.image_path
+        );
+        assert_eq!(std::fs::read_dir(&images).unwrap().count(), 1);
+
+        // A real 512x288 original must stay independent of an identical cached preview.
+        let small = prepare_node_image_from_bytes(
+            &images,
+            Some(&cache),
+            &std::fs::read(preview).unwrap(),
+            "png",
+            512,
+            "test",
+        )
+        .unwrap();
+        assert_eq!(small.image_path, small.preview_image_path);
+        assert_eq!(Path::new(&small.image_path).parent().unwrap(), images);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

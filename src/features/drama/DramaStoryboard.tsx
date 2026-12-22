@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DramaSceneVideoPrice } from './DramaSceneVideoPrice';
+import { DramaMediaHistory } from './DramaMediaHistory';
 import type { DramaImageOptions } from '@/features/canvas/domain/canvasNodes';
 import { Download, Film, ImagePlus, Pause, Play, Plus, RotateCcw, Trash2, Upload, ChevronDown, X, Clock3 } from 'lucide-react';
 import { UiButton, UiInput, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
-import { isStoryboardPromptNode, type DramaMediaVersion, type ScriptSegmentItem, type StoryboardPromptNodeData, type StoryboardPromptSceneItem, type SubjectAssetItem } from '@/features/canvas/domain/canvasNodes';
+import { isStoryboardPromptNode, type ScriptSegmentItem, type StoryboardPromptNodeData, type StoryboardPromptSceneItem, type SubjectAssetItem } from '@/features/canvas/domain/canvasNodes';
 import { resolveImageDisplayUrl } from '@/features/canvas/application/imageData';
 import { ProviderModelSelect } from '@/features/canvas/ui/ProviderModelSelect';
 import { ModelParamsControls } from '@/features/canvas/ui/ModelParamsControls';
@@ -25,7 +26,8 @@ import { getDramaWorkflowNodes, updateDramaNodes } from './dramaEditorService';
 import { DRAMA_STORYBOARD_RULE_PRESETS, matchDramaStoryboardRulePreset } from './dramaStoryboardRule';
 import { editableVideoPrompt, patchScene as saveScenePatch } from './dramaStoryboardService';
 import { editVideoText } from './dramaDialogue';
-import { checkVideoTiming, resolveDurationBounds, videoFrameIssue } from './dramaTimeline';
+import { parseDramaDurationSeconds, checkVideoTiming, resolveDurationBounds, videoFrameIssue } from './dramaTimeline';
+import { recoverDuplicateTail } from './dramaAssistantText';
 import { downloadDramaMedia } from './dramaLibraryService';
 import { buildDramaReferenceImages, defaultDramaVideoMode, dramaReferenceMentionLabel, dramaVideoReferences } from './dramaReferenceAssets';
 import { getProviderApiKey, useSettingsStore } from '@/stores/settingsStore';
@@ -528,6 +530,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
       const imageWorking = !!imageTask && isUnfinished(imageTask) && imageTask.status !== 'unknown';
       const unconfirmed = videoTask?.status === 'unknown' && (!scene.videoJobId || videoTask.receipt?.videoJobId === scene.videoJobId);
       const blocked = blockReasons.get(scene.id);
+      const repaired = blocked && recoverDuplicateTail(scene.shots || [], parseDramaDurationSeconds(scene.duration, 0));
       const videoStatus = unconfirmed ? scene.videoError || t('dramaStudio.videoUnconfirmed')
         : videoTask?.status === 'pending' ? t('dramaStudio.taskPending')
         : videoTask?.status === 'generating' ? t('dramaStudio.videoGenerating')
@@ -688,7 +691,8 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
             )}
             <DramaSceneImageError task={imageTask} />
             {scene.imageModelOverride && sceneImage.error && <p role="status" className="w-full text-xs text-amber-500">{sceneImage.error}</p>}
-            {scene.imageHistory?.length ? <details className="w-full"><summary className="cursor-pointer text-xs text-text-muted">{t('dramaStudio.imageHistory', { count: scene.imageHistory.length })}</summary><div className="mt-2 flex flex-wrap gap-2">{scene.imageHistory.map((version) => <UiButton key={version.id} size="sm" disabled={busy || imageWorking || !version.imageUrl} onClick={() => restoreDramaSceneImage(projectId, scene.id, version)}><RotateCcw className="mr-1 h-3 w-3" />{new Date(version.createdAt).toLocaleString()}</UiButton>)}</div></details> : null}
+            <DramaMediaHistory kind="image" versions={scene.imageHistory} disabled={busy || imageWorking}
+              onRestore={(version) => restoreDramaSceneImage(projectId, scene.id, version)} />
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-1.5">
             {scene.promptBaseline && scene.promptBaseline.prompt.trim() && scene.promptBaseline.prompt !== scene.prompt
@@ -786,13 +790,16 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
               </div>
             )}
             {videoStatus && scene.videoUrl && <span role="status" className={`w-full text-xs ${unconfirmed ? 'text-amber-500' : scene.videoError ? 'text-red-400' : 'text-text-muted'}`}>{videoStatus}</span>}
-            {scene.videoHistory?.length ? <details className="w-full"><summary className="cursor-pointer text-xs text-text-muted">{t('dramaStudio.videoHistory', { count: scene.videoHistory.length })}</summary><div className="mt-2 flex flex-wrap gap-2">{scene.videoHistory.map((version: DramaMediaVersion) => <UiButton key={version.id} size="sm" disabled={busy || !version.videoUrl} onClick={() => restoreDramaSceneVideo(projectId, scene.id, version)}><RotateCcw className="mr-1 h-3 w-3" />{new Date(version.createdAt).toLocaleString()}</UiButton>)}</div></details> : null}
+            <DramaMediaHistory kind="video" versions={scene.videoHistory} disabled={busy}
+              onRestore={(version) => restoreDramaSceneVideo(projectId, scene.id, version)} />
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
             <DramaPromptField fill rows={6} disabled={busy} value={editableVideoPrompt(scene)} names={shotNames} annotate={subjects.annotate}
               mentions={mentionItems} unavailableNames={unavailableVoiceNames} emptyHint={t('dramaStudio.mentionEmpty')} onChange={text => patchScene(scene.id, editVideoText(text))} />
           </div>
           {blocked && !videoTask && !scene.videoJobId && <p role="status" className="text-xs text-amber-500">{blocked}</p>}
+          {repaired && !videoTask && !scene.videoJobId && <UiButton size="sm" className="self-start" disabled={busy}
+            onClick={() => patchScene(scene.id, editVideoText(repaired))}>{t('dramaStudio.removeDuplicateTail')}</UiButton>}
         </div>
       </div>
     </UiPanel>})}

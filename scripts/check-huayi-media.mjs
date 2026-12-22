@@ -4,13 +4,54 @@ import path from 'node:path';
 import ts from 'typescript';
 import vm from 'node:vm';
 import {createServer} from 'vite';
-import {mediaSpec,quota} from '../../API开发/done-hub-local/media888/core.mjs';
+import {mediaSpec,quota,pearVideoWarning} from '../../API开发/done-hub-local/media888/core.mjs';
 import {generation} from '../../API开发/done-hub-local/media888/generation.mjs';
 import {createCanvas} from '../../API开发/done-hub-local/media888/canvas.mjs';
 
-const rows = JSON.parse(readFileSync(process.argv[2], 'utf8')).filter(m=>m.online);
+const snapshot=(await import('../src/features/huayi/huayiFallbackModels.ts')).HUAYI_FALLBACK_MODELS.filter(m=>m.kind==='video');
+function audit({live,pear,julian,other}){
+  const groups={call:'按次',default:'默认',stable:'稳定特价',premium:'优质',special:'特价'};
+  const changes=[];
+  for(const m of live){
+    try{
+      const baseline=snapshot.find(x=>x.id===m.id);
+      assert.ok(baseline,'新增规格，请补充离线快照');
+      for(const k of ['min','max','resolution','refs','refTotal','ratios','videoModes','requiresImage','audioNeedsVisual'])
+        assert.deepEqual(m[k],baseline[k],k+' 与画布快照不同');
+      if(m.provider==='pear'){
+        const r=pear.find(r=>r.model_id===m.raw&&r.channel_type===groups[m.id.split('/')[1]]);
+        assert.ok(r?.resolutions.includes(m.resolution),'渠道或分辨率变化');
+        assert.deepEqual([m.min,m.max],[Math.max(r.min_seconds,r.billing_detail?.minimum_seconds||0),r.max_seconds]);
+        assert.ok(r.duration_is_range,'检查可选时长档位');
+        assert.deepEqual(m.videoModes.slice().sort(),r.supported_modes.slice().sort());
+        assert.deepEqual(m.ratios.slice().sort(),r.aspect_ratio.split(/[,，\s]+/).sort());
+        const warning=pearVideoWarning({...m,referenceImage:r.reference_image,referenceTypes:r.reference_types},m);
+        if(warning){
+          if(m.raw==='magi-2'&&warning==='图片上限：目录 30，已配置 10'&&/10 张图/.test(r.description.zh))console.warn(m.id,warning);
+          else throw Error(warning);
+        }
+      }else if(m.provider==='huayi'){
+        const desc=julian.find(r=>r.model_name===m.raw)?.description;
+        const [i,v,a]=m.refs;
+        for(const token of [i+'图/'+v+'视频/'+a+'音频',m.min+'-'+m.max+'秒',m.resolution,'比例'+m.ratios.join('/')])
+          assert.ok(desc?.includes(token),'矩链目录变更 '+token);
+      }else{
+        const desc=other.find(r=>r.model_name===m.id)?.description;
+        assert.ok(desc&&desc===m.note,'888 渠道说明已变更');
+        for(const token of [m.resolution,m.min+'–'+m.max+' 秒',m.refs[0]+' 张参考图',m.refs[2]+' 段参考音频',m.refs[1]?m.refs[1]+' 段参考视频':'不支持参考视频'])
+          assert.ok(desc.includes(token),'888 规格变化 '+token);
+      }
+    }catch(e){changes.push(m.id+' '+e.message)}
+  }
+  assert.equal(changes.length,0,changes.join('\n'));
+  return live;
+}
+const rows = process.argv[2]==='--live'?audit(JSON.parse(readFileSync(0,'utf8'))):!process.argv[2]?snapshot
+ :JSON.parse(readFileSync(process.argv[2], 'utf8').replace(/^\uFEFF/,'')).filter(m=>m.online);
+assert.ok(rows.some(m=>m.kind==='video'),'缺少视频规格');
 const models = rows.filter(m=>m.kind!=='text').map(m=>{
-  const spec={...m, ...(m.kind==='image'?{size:m.sizes[0]}:{})};
+  const spec={...m, ...(m.kind==='image'?{size:m.sizes[0]}:{}),...(m.provider==='huayi'&&m.raw?.startsWith('seedance-2.5')?{provider:'julian'}:{})};
+  if(m.kind==='video'&&m.provider==='pear')assert.deepEqual(m.refs,mediaSpec(spec).refs,m.id+' 目录与网关参考上限不同');
   return {...spec,...mediaSpec(spec)};
 });
 const storage={getItem:()=>null,setItem(){},removeItem(){}};
@@ -20,7 +61,7 @@ const vite=await createServer({configFile:false,envFile:false,resolve:{alias:{'@
  server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true,include:[]},
  esbuild:{jsx:'automatic'},define:{'import.meta.env.VITE_API_BASE_URL':'"https://example.test"'}});
 const load=name=>vite.ssrLoadModule('/src/'+name);
-const canvas=createCanvas({store:{path:path.resolve('../交接资料/本机存档/华艺模型审计/test.db')}});
+const canvas=createCanvas({store:{path:path.resolve('node_modules/.cache/huayi-test/test.db')}});
 const sent=[];
 const tx=generation({reserve(_t,_c,m,b){sent.push(structuredClone(b));return {job:{id:'mock'}}}});
 const url=(n,ext)=>Array.from({length:n},(_,i)=>'https://example.test/'+i+'.'+ext);
@@ -30,7 +71,7 @@ try {
  const {syncHuayiProvider}=await load('features/huayi/huayiProvider.ts');
  const reg=await load('features/canvas/models/registry.ts');
  const {browserAiGateway}=await load('features/canvas/infrastructure/browserAiGateway.ts');
- globalThis.fetch=async()=>Response.json({models});
+ globalThis.fetch=async()=>Response.json({models:rows});
  await syncHuayiProvider(true);
  const p=store.getState().customApiProviders;
  globalThis.FileReader=class {
@@ -50,6 +91,7 @@ try {
  const sizeJs=ts.transpileModule('result='+sizes,{compilerOptions:{jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2022}}).outputText;
  const js=ts.transpileModule(snippet,{compilerOptions:{jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2022}}).outputText;
  for(const [kind,items] of [['image',reg.listImageModels(p)],['video',reg.listVideoModels(p)]]){
+   if(!models.some(m=>m.kind===kind))continue;
    const providerModels=items.filter(x=>x.providerId==='custom-huayi');
    const clicked=[];
    const ctx={providerModels,expandDreaminaVersions:true,useMemo:fn=>fn(),React:{createElement:(type,props,...children)=>({type,props,children})},
@@ -116,10 +158,13 @@ try {
      if(!image){
        assert.equal(model.minDurationSeconds,m.min,id);assert.equal(model.maxDurationSeconds,m.max,id);
        assert.equal(model.inputLimits.maxVideos,nv,id);assert.equal(model.inputLimits.maxAudios,na,id);
-       for(const key of ['text_to_video','image_to_video','universal_reference'])assert.ok(modes.includes(key),id);
+       const map={text2video:'text_to_video',image2video:'image_to_video',reference2video:'universal_reference',video2video:'video_edit'};
+       const expected=(m.videoModes??['text2video','image2video','reference2video']).map(k=>map[k]);
+       assert.deepEqual([...modes].sort(),expected.sort(),id+' 生成模式');
+       if(m.ratios)assert.deepEqual(model.aspectRatios.map(o=>o.value),m.ratios,id);
      }
      const reserve=data=>tx.reserve({}, {}, m, data, 'test-123456');
-     const base={model:id,prompt:'test',...(image?{size:m.size}:{ratio:'16:9',seconds:m.max,resolution:m.resolution})};
+     const base={model:id,prompt:'test',...(image?{size:m.size}:{ratio:'16:9',seconds:m.max,resolution:m.resolution,...(m.requiresImage?{images:url(1,'png')}:{})})};
      for(const ratio of model.aspectRatios) reserve({...base,[image?'size':'ratio']:ratio.value});
      const reject=params=>{const before=sent.length;assert.throws(()=>reserve({...base,...params}),id);assert.equal(sent.length,before)};
      reject({images:url(ni+1,'png')});reject({images:['http://example.test/a.jpg']});
@@ -127,8 +172,27 @@ try {
        reject({seconds:m.max+1});reject({seconds:m.min-1});reject({videos:url(nv+1,'mp4')});reject({audios:url(na+1,'mp3'),images:url(1,'png')});
        if(m.refTotal) reject({images:url(ni,'png'),audios:url(1,'mp3')});
        if(m.audioNeedsVisual)reject({audios:url(1,'mp3')});
-       reserve({...base,seconds:m.min});
-       assert.equal(quota(m,m.max),Math.ceil(m.price*(m.unit==='秒'?m.max:1)*50/7));
+       for(const {value:ratio} of model.aspectRatios)for(let seconds=m.min;seconds<=m.max;seconds++){
+         const {body}=reserve({...base,seconds,ratio});
+         assert.equal(Number(body.seconds),seconds,id);
+         assert.equal(body.size??body.ratio,ratio,id);
+       }
+       if(m.provider==='pear'){
+         if(m.requiresImage)reject({images:[]});
+         if(modes.includes('universal_reference')){
+           const refs={images:url(ni,'png'),videos:url(nv,'mp4'),audios:url(na,'mp3')};
+           const {body}=reserve({...base,...refs,generation_mode:'universal_reference'});
+           assert.equal(body.generation_mode,'reference2video',id);
+           for(const [key,list] of Object.entries(refs))assert.deepEqual(body[key]??[],list,id);
+           reject({...refs,generation_mode:'image_to_video'});
+         }
+         reject({generation_mode:'video_edit',videos:url(2,'mp4')});
+       }
+       for(let seconds=m.min;seconds<=m.max;seconds++){
+         const amount=quota(m,seconds);
+         const numerator=m.price*(m.unit==='秒'?seconds:1)*50;
+         assert.ok(amount*7<=numerator&&(amount+1)*7>numerator,id+' 视频扣费超出标价或精度异常');
+       }
      }
      for(const mode of modes){
        const mix=mode==='universal_reference';
@@ -158,7 +222,7 @@ try {
          const data=JSON.parse(init.body);
          assert.equal(data.model,id);
          const {body}=reserve(image?canvas.imageBody(data,m):canvas.videoBody(data,m));
-         assert.equal(body.model,m.provider==='pear'?m.raw:id);
+         assert.equal(body.model,['pear','julian'].includes(m.provider)?m.raw:id);
          if(image){
            assert.equal(body.quality,extraParams.quality,id);
            assert.equal(body.output_format,extraParams.output_format,id);

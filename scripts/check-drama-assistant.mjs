@@ -86,6 +86,61 @@ try {
   assert.equal(resolveDramaSceneVideoPrompt(nodes().storyboard.data.scenes[1]), 'blue light');
   assert.deepEqual(nodes().storyboard.data.scenes.map(s => s.prompt), ['first', 'second']);
   console.log('PASS prompt context, text-only request, retained edits, append and replace selected shot');
+  const { cleanAssistantReply, fitShotTimeline, recoverDuplicateTail, appendShots } = await load('features/drama/dramaAssistantText.ts');
+  const { validDramaTimeline } = await load('features/drama/dramaTimeline.ts');
+  const { patchScene } = await load('features/drama/dramaStoryboardService.ts');
+  assert.equal(cleanAssistantReply('<think>hidden</think>正文\n\n正文'), '正文');
+  assert.equal(cleanAssistantReply('The user just typed "1"\n\n## 答复\n已调整'), '## 答复\n已调整');
+  assert.equal(cleanAssistantReply('The user just typed "1"'), '');
+  const full = ['0-3s 空镜', '3-7s 靠窗', '7-12s 闪回', '12-15s 落杯', '15-30s 起身'];
+  const broken = [...full, '30-30.1s 靠窗', '30.1-30.200000000000003s 闪回', '30.200000000000003-30.300000000000004s 落杯', '30.300000000000004-30s 起身'];
+  assert.equal(recoverDuplicateTail(broken,30),full.join('\n'));
+  assert.equal(recoverDuplicateTail([...full,'30-31s 新镜头','31-32s 新内容'],30),'');
+  assert.throws(() => fitShotTimeline(broken.join('\n'),30));
+  assert.throws(() => fitShotTimeline('0-30s 主体\n0-5s 又一版',30));
+  assert.throws(() => fitShotTimeline('0-10s A\n12-30s B',30));
+  assert.equal(fitShotTimeline('0-2s 动作\n2-6s 对白', 30), '0-10s 动作\n10-30s 对白');
+  assert.equal(appendShots(full.join('\n'),full.join('\n'),30),full.join('\n'));
+  assert.ok(validDramaTimeline(appendShots(full.join('\n'),'0-3s 新镜头',30).split('\n'),30,true));
+  const long = { ...old, sceneId:'b', text:'说明'.repeat(900) + '\n1. 从窗内看雪\n2. 从外景推进' };
+  patchDramaWorkflow('p', { storyboardRule: '固定机位，保留原话', assistantMessages: [long] });
+  patchScene('p','b',{duration:'30秒',shots:full,videoPrompt:''});
+  gateway.generateText = async ({prompt}) => {
+    for (const item of ['用户选定的原方案，按这一项执行：1. 从窗内看雪','固定机位，保留原话','固定总长30秒','15-30s 起身','parallel edit']) assert.ok(prompt.includes(item),item);
+    return '<think>hidden</think>' + JSON.stringify({reply:'已调整开头。',shots:['0-3s 窗内看雪','3-30s Alice转身']});
+  };
+  await askDramaAssistant({...options,question:'1'});
+  const draft = workflow().assistantMessages.at(-1);
+  assert.equal(draft.text,'已调整开头。');
+  assert.equal(draft.videoDraft,'0-3s 窗内看雪\n3-30s @Alice转身');
+  assert.equal(draft.sceneId,'b');
+  const { DramaStoryboard } = await load('features/drama/DramaStoryboard.tsx');
+  const renderShot = shots => renderToStaticMarkup(createElement(DramaStoryboard, {
+    projectId:'p', models:[], initialModel:'', imageModels:[], videoModels:[], assets:[],
+    presetSettings:{items:[]}, storyboardImageModel:'', scenes:[{...scenes[1], duration:'30秒', shots}],
+  }));
+  for (const language of ['en','zh']) {
+    await i18n.changeLanguage(language);
+    const label = i18n.t('dramaStudio.removeDuplicateTail');
+    assert.ok(renderShot(broken).includes(label));
+    assert.ok(!renderShot(full).includes(label));
+    const markup = renderToStaticMarkup(createElement(DramaAssistant, {
+      ...options, initialModel:model.id, workflow:workflow(), models, scenes:[scenes[1]], busy:false,
+    }));
+    assert.ok(markup.includes(i18n.t('dramaStudio.previewDraft')));
+    assert.ok(markup.includes(i18n.t('dramaStudio.assistantApplyReplace')));
+    assert.doesNotMatch(markup, /<think>|&lt;think&gt;/);
+  }
+  assert.throws(()=>applyDramaSceneVideoPrompt('p','b',draft.videoDraft,'replace','stale'));
+  assert.throws(()=>applyDramaSceneVideoPrompt('p','b',broken.join('\n'),'replace',full.join('\n')));
+  assert.deepEqual(nodes().storyboard.data.scenes[1].shots,full);
+  applyDramaSceneVideoPrompt('p','b',draft.videoDraft,'replace',full.join('\n'));
+  assert.equal(resolveDramaSceneVideoPrompt(nodes().storyboard.data.scenes[1]), draft.videoDraft);
+  patchScene('p','b',{shots:['0-30s @Alice说：{保留。}']});
+  gateway.generateText = async () => JSON.stringify({reply:'改完了',shots:['0-30s @Alice转身']});
+  await assert.rejects(askDramaAssistant(options),/台词|dialogue/);
+  patchDramaWorkflow('p',{storyboardRule:undefined,assistantMessages:saved.assistantMessages});
+  console.log('PASS option selection, project rule, isolated draft, duplicate tail, timing, dialogue and concurrent edit protection');
   const { syncDramaSegments, analyzeDramaEpisodeAssets } = await load('features/drama/dramaEditorService.ts');
   const { episodeMessages } = await load('features/drama/dramaEpisodeReport.ts');
   await i18n.changeLanguage('zh');

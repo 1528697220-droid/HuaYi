@@ -49,7 +49,7 @@ export interface AiGateway {
   generateImage: (payload: GenerateImagePayload) => Promise<string>;
   generateText: (payload: GenerateImagePayload) => Promise<string>;
   submitGenerateImageJob: (payload: GenerateImagePayload) => Promise<string>;
-  getGenerateImageJob: (jobId: string) => Promise<{
+  getGenerateImageJob: (jobId: string, resumeVideo?: boolean) => Promise<{
     job_id: string;
     status: 'queued' | 'running' | 'succeeded' | 'failed' | 'not_found';
     result?: string | null;

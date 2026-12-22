@@ -992,6 +992,25 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
   const [referenceHoverPreview, setReferenceHoverPreview] = useState<ReferenceHoverPreview | null>(null);
 
   const updateNodeData = useCanvasStore((state) => state.updateNodeData);
+  const pendingVideoId = data.generationUnconfirmed && Array.isArray(data.generationUnconfirmedJobIds)
+    && typeof data.generationError === 'string' && data.generationError.startsWith('视频查询待核实')
+    ? data.generationUnconfirmedJobIds[0] : null;
+  const resumeVideo = async () => {
+    if (typeof pendingVideoId !== 'string' || data.isGenerating) return;
+    try {
+      const status = await canvasAiGateway.getGenerateImageJob(pendingVideoId, true);
+      const latest = useCanvasStore.getState().nodes.find(node => node.id === id)?.data;
+      if (!latest || latest.isGenerating || !Array.isArray(latest.generationUnconfirmedJobIds)
+        || latest.generationUnconfirmedJobIds[0] !== pendingVideoId || status.status === 'not_found') return;
+      updateNodeData(id, {
+        generationJobId: pendingVideoId, generationJobIds: [pendingVideoId], isGenerating: true,
+        generationUnconfirmed: false, generationUnconfirmedJobIds: [], generationError: null,
+        generationErrorDetails: null, generationClientSessionId: CURRENT_RUNTIME_SESSION_ID,
+      }, { recordHistory: false });
+    } catch (error) {
+      void showErrorDialog(String(error), t('common.error'));
+    }
+  };
   const setSelectedNode = useCanvasStore((state) => state.setSelectedNode);
   const setCanvasData = useCanvasStore((state) => state.setCanvasData);
   const deleteEdge = useCanvasStore((state) => state.deleteEdge);
@@ -2053,7 +2072,10 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
       }
       const requestModel = selectedModel.resolveRequest({ referenceImageCount: effectiveReferenceImages.length, resolution: selectedResolution });
       if (
-        (selectedVideoModeOption.value === 'image_to_video' || isImageToVideoModelId(requestModel.requestModel))
+        (selectedVideoModeOption.value === 'image_to_video' || isImageToVideoModelId(requestModel.requestModel)
+          || (selectedModel.providerId === 'custom-huayi' && selectedModel.id.includes('/pear/')
+            && selectedVideoModeOption.value === 'universal_reference'
+            && !selectedModel.generationModes?.some(mode => mode.value === 'text_to_video')))
         && effectiveReferenceImages.length === 0
       ) {
         throw new Error('\u56fe\u751f\u89c6\u9891\u9700\u8981\u5148\u4e0a\u4f20\u56fe\u7247\u6216\u8fde\u63a5\u4e0a\u6e38\u56fe\u7247\u3002');
@@ -2163,7 +2185,7 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
         requestSize: selectedResolution,
         requestAspectRatio: selectedAspectRatio,
         prompt,
-        extraParams: runtimeExtraParams,
+        extraParams: Object.fromEntries(Object.entries(runtimeExtraParams ?? {}).filter(([key]) => key !== 'custom_provider_api_key')),
         referenceImageCount: effectiveReferenceImages.length,
         referenceVideoCount: effectiveReferenceVideos.length,
         referenceAudioCount: effectiveReferenceAudios.length,
@@ -3386,8 +3408,14 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
             </div>
           </div>
         ) : data.generationError ? (
-          <div className="flex h-full items-center justify-center p-4 text-sm text-red-400 text-center">
+          <div className="flex h-full flex-col gap-2 items-center justify-center p-4 text-sm text-red-400 text-center">
             {data.generationError}
+            {pendingVideoId && (
+              <button type="button" className="nodrag rounded-md border border-current px-3 py-1 text-text-primary"
+                onClick={(event) => { event.stopPropagation(); void resumeVideo(); }}>
+                {t('ai.resumeVideo')}
+              </button>
+            )}
           </div>
         ) : videoDisplayUrl ? (
           <>

@@ -215,7 +215,7 @@ export function buildHuayiProviderModels(source: HuayiModelSnapshot[]): CustomAp
     if (!m.requiresImage) generationModes.push('text_to_video');
     if (refs[0] && (!m.videoModes || m.videoModes.includes('image2video'))) generationModes.push('image_to_video');
     if ((refs[0] > 1 || refs[1] || refs[2]) && (!m.videoModes || m.videoModes.includes('reference2video'))) generationModes.push('universal_reference');
-    if (pearHappy && refs[1] && (!m.videoModes || m.videoModes.includes('video2video'))) generationModes.push('video_edit');
+    if (m.provider === 'pear' && refs[1] && (m.videoModes?.includes('video2video') ?? pearHappy)) generationModes.push('video_edit');
     const ratios = m.ratios?.length ? m.ratios : ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', ...(happy ? ['auto'] : [])];
     // 同族各档位的时长范围必须取「最严格的」那个：合并后用户可能切到限制更紧的档位，
     // 拿最宽松的值放行会被上游按档位拒绝。
@@ -283,13 +283,15 @@ async function fetchHuayiModels(): Promise<HuayiModelSnapshot[] | null> {
 
 let syncing: Promise<void> | null = null;
 let syncVersion = 0;
-let lastSyncAt = 0;
-const SYNC_INTERVAL_MS = 5 * 60 * 1000;
+let nextSyncAt = 0;
+const SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
+const RETRY_INTERVAL_MS = 5 * 60 * 1000;
 
 // 公开模型目录与登录、计费凭证相互独立。刷新结束时保留最新的手填值。
 export function syncHuayiProvider(force = false): Promise<void> {
   if (syncing) return syncing;
-  if (!force && Date.now() - lastSyncAt < SYNC_INTERVAL_MS) return Promise.resolve();
+  const startedAt = Date.now();
+  if (!force && startedAt < nextSyncAt) return Promise.resolve();
   const version = ++syncVersion;
   syncing = (async () => {
     const live = await fetchHuayiModels();
@@ -299,8 +301,9 @@ export function syncHuayiProvider(force = false): Promise<void> {
     // live === null 表示接口没拿到（断网 / 未登录 / 服务异常），保留旧清单；
     // live 是数组（哪怕是空数组）表示拿到了真实在架清单，空数组就代表「全部下架」。
     const fetched = live !== null;
-    const source = fetched ? live : (existing?.models?.length ? null : HUAYI_FALLBACK_MODELS);
-    const builtModels = source ? buildHuayiProviderModels(source) : existing?.models ?? [];
+    nextSyncAt = startedAt + (fetched ? SYNC_INTERVAL_MS : RETRY_INTERVAL_MS);
+    if (!fetched && existing) return;
+    const builtModels = buildHuayiProviderModels(live ?? HUAYI_FALLBACK_MODELS);
     // 刷新时保留用户在设置页勾选的启用状态（按 requestModel + 媒体类型匹配），
     // 新增的模型默认勾选，API 站删掉的模型自然从列表里消失。
     const previousEnabled = new Map<string, boolean>();
@@ -396,9 +399,7 @@ export function syncHuayiProvider(force = false): Promise<void> {
         useSettingsStore.getState().setLastSelectedModelId(mediaType, `${HUAYI_PROVIDER_ID}/${fallback.requestModel}`);
       }
     });
-  })().then(() => {
-    if (version === syncVersion) lastSyncAt = Date.now();
-  }).finally(() => {
+  })().finally(() => {
     if (version === syncVersion) syncing = null;
   });
   return syncing;
@@ -408,7 +409,7 @@ export function syncHuayiProvider(force = false): Promise<void> {
 export function clearHuayiProvider(): void {
   syncVersion++;
   syncing = null;
-  lastSyncAt = 0;
+  nextSyncAt = 0;
   const store = useSettingsStore.getState();
   const existing = store.customApiProviders.find((provider) => provider.id === HUAYI_PROVIDER_ID);
   if (!existing || !existing.apiKey) return;

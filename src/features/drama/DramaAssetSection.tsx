@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Download, ImagePlus, Library, Loader2, Mic, Pause, Play, Plus, RotateCcw, Sparkles, Trash2, Upload, Wand2, X, ZoomIn } from 'lucide-react';
+import { ChevronDown, Download, ImagePlus, Library, Loader2, Mic, Pause, Play, Plus, Sparkles, Trash2, Upload, Wand2, X, ZoomIn } from 'lucide-react';
 import { UiButton, UiInput, UiPanel, UiTextArea } from '@/components/ui';
 import type { CanvasAssetCategory, CanvasAssetRecord } from '@/commands/assetLibrary';
 import { AssetLibraryPicker } from '@/features/canvas/AssetLibraryPicker';
@@ -16,6 +16,7 @@ import { currentDramaTemplate, dramaPresetOptions, isLegacyDramaExtractTemplate,
 import { bindDramaVoice, downloadDramaMedia, importDramaLibraryImage, pushDramaAssetToLibrary, uploadDramaVoice } from './dramaLibraryService';
 import { useDramaTaskQueue } from './dramaTaskQueue';
 import { DramaImageRegenDialog } from './DramaImageRegenDialog';
+import { DramaMediaHistory } from './DramaMediaHistory';
 import { nudgeAfterNativeDialog, pickDramaImageFile, type DramaPickedImage } from './dramaImagePicker';
 
 interface Props {
@@ -45,10 +46,14 @@ function voiceDisplayName(fileName?: string | null, url?: string | null): string
   return raw ? decodeURIComponent(raw.split('?')[0]) : '';
 }
 
-function AssetPreview({ image, name, className = '', iconOnly = false, radius = 'rounded-xl' }: { image?: string | null; name: string; className?: string; iconOnly?: boolean; radius?: string }) {
+function AssetPreview({ image, fullImage, name, className = '', iconOnly = false, radius = 'rounded-xl' }: { image?: string | null; fullImage?: string | null; name: string; className?: string; iconOnly?: boolean; radius?: string }) {
   const { t } = useTranslation();
   return <div className={`flex aspect-video items-center justify-center overflow-hidden border border-border-dark bg-bg-dark ${radius} ${className}`}>
-    {image ? <img src={resolveImageDisplayUrl(image)} alt={name} className="h-full w-full object-contain" loading="lazy" />
+    {image ? <img src={resolveImageDisplayUrl(image)} alt={name} className="h-full w-full object-contain" loading="lazy"
+        onError={({ currentTarget }) => {
+          const original = fullImage && resolveImageDisplayUrl(fullImage);
+          if (original && currentTarget.getAttribute('src') !== original) currentTarget.src = original;
+        }} />
       : iconOnly ? <ImagePlus className="h-6 w-6 text-text-muted opacity-40" aria-label={t('dramaStudio.waitingImage')} />
         : <div className="flex flex-col items-center gap-1.5 text-[11px] text-text-muted"><ImagePlus className="h-6 w-6 opacity-40" />{t('dramaStudio.waitingImage')}</div>}
   </div>;
@@ -61,7 +66,7 @@ function ZoomablePreview({ image, name, fullImage, className = '', onZoom }: { i
   return <button type="button" disabled={!viewable} aria-label={viewable ? t('dramaStudio.viewLargeImage') : undefined}
     onClick={() => { if (viewable) onZoom(viewable, name); }}
     className={`group relative block w-full cursor-zoom-in text-left disabled:cursor-default ${className}`}>
-    <AssetPreview image={image} name={name} />
+    <AssetPreview image={image} fullImage={fullImage} name={name} />
     {image && <span className="pointer-events-none absolute right-2 top-2 rounded-lg bg-black/60 p-1 text-white/85 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
       <ZoomIn className="h-3.5 w-3.5" />
     </span>}
@@ -243,7 +248,7 @@ export function DramaAssetSection({ projectId, type, assets, busy, groupSettings
             {visible.map(({ asset, id }) => <button key={id} onClick={() => setSelectedId(id)}
               className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${selected?.id === id ? 'border-accent bg-accent/30 ring-1 ring-inset ring-accent/45 shadow-[0_0_18px_-6px_rgb(var(--accent-rgb)/0.55)]' : 'border-border-dark hover:bg-surface-dark'}`}>
               {/* 列表缩略图只有 80px 宽，圆角按大图比例缩到 4px，视觉弧度才和大图一致 */}
-              <div className="w-20 shrink-0"><AssetPreview image={asset.previewImageUrl || asset.imageUrl} name={asset.name} iconOnly radius="rounded-[4px]" /></div>
+              <div className="w-20 shrink-0"><AssetPreview image={asset.previewImageUrl || asset.imageUrl} fullImage={asset.imageUrl} name={asset.name} iconOnly radius="rounded-[4px]" /></div>
               <div className="min-w-0 flex-1"><div className="flex items-center gap-1.5">
                 <div className={`min-w-0 truncate text-sm ${selected?.id === id ? 'font-semibold text-white' : 'font-medium'}`}>{asset.name}</div>
                 {isTargetRunning(id) && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" aria-label={t('dramaStudio.taskRunning')} />}
@@ -298,14 +303,11 @@ export function DramaAssetSection({ projectId, type, assets, busy, groupSettings
                 <UiTextArea className="mt-2 min-h-[140px]" rows={6} value={selected.asset.prompt} disabled={busy} onChange={(event) => patch({ prompt: event.target.value })} /></label>
             </div>
           </div>
-          {!!selected.asset.imageHistory?.length && <details className="mt-4 rounded-xl border border-border-dark p-3">
-            <summary className="cursor-pointer text-xs text-text-muted">{t('dramaStudio.imageHistory', { count: selected.asset.imageHistory.length })}</summary>
-            <div className="mt-3 grid gap-2 grid-cols-2 sm:grid-cols-3">{selected.asset.imageHistory.map((version) => <div key={version.id} className="space-y-2 rounded-lg border border-border-dark p-2">
-              <AssetPreview image={version.previewImageUrl || version.imageUrl} name={selected.asset.name} />
-              <p className="truncate text-[11px] text-text-muted">{new Date(version.createdAt).toLocaleString()}</p>
-              <div className="flex items-center gap-1"><UiButton size="sm" disabled={busy || !version.imageUrl} className="min-w-0 flex-1 gap-1 whitespace-nowrap !px-1.5" onClick={() => applyDramaAssetImage(projectId, selected.id, undefined, { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}><RotateCcw className="h-3 w-3" />{t('dramaStudio.restore')}</UiButton><UiButton size="sm" className="shrink-0" aria-label={t('dramaStudio.deleteVersion')} title={t('dramaStudio.deleteVersion')} disabled={busy} onClick={() => removeDramaAssetImageVersion(projectId, selected.id, version.id)}><Trash2 className="h-3 w-3" /></UiButton></div>
-            </div>)}</div>
-          </details>}
+          <DramaMediaHistory kind="image" versions={selected.asset.imageHistory} disabled={busy}
+            className="mt-4 rounded-xl border border-border-dark p-3"
+            onRestore={(version) => applyDramaAssetImage(projectId, selected.id, undefined,
+              { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}
+            onDelete={(version) => removeDramaAssetImageVersion(projectId, selected.id, version.id)} />
           {(type === 'role' || type === 'scene') && <div className="mt-4 border-t border-border-dark pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm">{t(type === 'role' ? 'dramaStudio.variants' : 'dramaStudio.views')}</h4>
               <div className="flex flex-wrap gap-2"><UiButton size="sm" disabled={busy} onClick={() => patch({ variants: [...(selected.asset.variants || []), {
@@ -328,7 +330,11 @@ export function DramaAssetSection({ projectId, type, assets, busy, groupSettings
                   <UiButton size="sm" className="gap-1" disabled={busy || !variant.imageUrl} onClick={() => setRegenTarget({ variant })}><Wand2 className="h-3 w-3" />{t('dramaStudio.editRegenerate')}</UiButton>
                   <UiButton size="sm" disabled={busy || !variant.imageUrl} aria-label={t('dramaStudio.download')} onClick={() => runTask(async () => { await downloadDramaMedia(variant.imageUrl!, `${selected.asset.name}-${variant.title}`); })}><Download className="h-3 w-3" /></UiButton>
                   <UiButton size="sm" aria-label={t('dramaStudio.deleteAsset')} disabled={busy} onClick={() => patch({ variants: selected.asset.variants?.filter((item) => item.id !== variant.id) })}><Trash2 className="h-3 w-3" /></UiButton></div>
-                {variant.imageHistory?.length ? <details className="mt-2"><summary className="cursor-pointer text-[11px] text-text-muted">{t('dramaStudio.imageHistory', { count: variant.imageHistory.length })}</summary><div className="mt-2 grid grid-cols-2 gap-2">{variant.imageHistory.map((version) => <div key={version.id} className="space-y-1"><AssetPreview image={version.previewImageUrl || version.imageUrl} name={variant.title} className="rounded-lg" /><div className="flex items-center gap-1"><UiButton size="sm" disabled={busy || !version.imageUrl} className="min-w-0 flex-1 gap-1 whitespace-nowrap !px-1.5" onClick={() => applyDramaAssetImage(projectId, selected.id, variant.id, { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}><RotateCcw className="h-3 w-3" />{t('dramaStudio.restore')}</UiButton><UiButton size="sm" className="shrink-0" aria-label={t('dramaStudio.deleteVersion')} title={t('dramaStudio.deleteVersion')} disabled={busy} onClick={() => removeDramaAssetImageVersion(projectId, selected.id, version.id, variant.id)}><Trash2 className="h-3 w-3" /></UiButton></div></div>)}</div></details> : null}
+                <DramaMediaHistory kind="image" versions={variant.imageHistory} disabled={busy}
+                  className="mt-2"
+                  onRestore={(version) => applyDramaAssetImage(projectId, selected.id, variant.id,
+                    { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}
+                  onDelete={(version) => removeDramaAssetImageVersion(projectId, selected.id, version.id, variant.id)} />
               </div>)}
             </div></div>
           </div>}

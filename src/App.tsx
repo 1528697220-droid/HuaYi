@@ -84,6 +84,7 @@ function App() {
   const token = useAuthStore((state) => state.token);
   const settingsReady = useSettingsStore((state) => state.isHydrated);
   const user = useAuthStore((state) => state.user);
+  const canSyncModels = settingsReady && !!user;
   const logout = useAuthStore((state) => state.logout);
   const refreshMe = useAuthStore((state) => state.refreshMe);
 
@@ -135,20 +136,18 @@ function App() {
   }, [hydrate]);
 
   useEffect(() => {
-    if (settingsReady && token && user) {
-      void syncHuayiProvider().catch(() => undefined);
-    }
-  }, [settingsReady, token, user?.id]);
-
-  useEffect(() => {
     if (!token) {
       return;
     }
-    const refreshProfile = () => void refreshMe().catch(() => undefined);
-    refreshProfile();
-    const timer = window.setInterval(refreshProfile, 60_000);
+    const refresh = () => {
+      void refreshMe().catch(() => undefined);
+      // 复用账号定时器，模型目录独立判断是否已到刷新时间。
+      if (canSyncModels) void syncHuayiProvider().catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
-  }, [refreshMe, token]);
+  }, [refreshMe, token, canSyncModels]);
 
   useEffect(() => {
     const unsubscribe = subscribeOpenGlobalErrorDialog((detail) => {

@@ -260,12 +260,12 @@ export async function submitGenerateImageJob(request: GenerateRequest): Promise<
   return jobId.trim();
 }
 
-export async function getGenerateImageJob(jobId: string): Promise<GenerationJobStatus> {
+export async function getGenerateImageJob(jobId: string, huayiApiKey?: string, resumeVideo = false): Promise<GenerationJobStatus> {
   if (!isTauri()) {
     throw new Error(TAURI_ONLY_ERROR);
   }
 
-  const result = await invoke<GenerationJobStatus>('get_generate_image_job', { jobId });
+  const result = await invoke<GenerationJobStatus>('get_generate_image_job', { jobId, huayiApiKey, resumeVideo });
   if (!result || typeof result !== 'object' || typeof result.status !== 'string') {
     throw new Error('get_generate_image_job returned invalid payload');
   }
