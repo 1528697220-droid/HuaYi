@@ -21,6 +21,7 @@ import { forgetImageResult, prepareShotResult } from './dramaImageResult';
 import { sceneImageSettings, type SceneImageSettings } from './dramaSceneImageSettings';
 import type { DramaPickedImage } from './dramaImagePicker';
 import { dramaVideoReferences, selectedDramaReferenceImages } from './dramaReferenceAssets';
+import { createShotSubjects } from './dramaShotSubjects';
 import { detectSpeakingRoleVoiceSources, rewritePromptWithDetectedRoleVoices, type RoleVoiceSource } from '@/features/canvas/application/roleVoiceBinding';
 
 /** 分镜素材 → 音色源；只有角色才带音色 */
@@ -42,9 +43,12 @@ export function applyDramaVoiceMentions(prompt: string, assets: SubjectAssetItem
 
 export function patchScene(projectId: string, sceneId: string, patch: Partial<StoryboardPromptSceneItem>) {
   updateDramaNodes(projectId, (nodes) => {
-    const target = getDramaWorkflowNodes({ nodes }).storyboard;
+    const { storyboard: target, assets } = getDramaWorkflowNodes({ nodes });
+    const editing = patch.prompt !== undefined || patch.shots !== undefined || patch.videoPrompt !== undefined;
+    const subjects = editing && assets ? createShotSubjects(assets.data.assetsList) : undefined;
     return nodes.map((node) => node.id === target?.id && isStoryboardPromptNode(node)
-      ? { ...node, data: { ...node.data, scenes: node.data.scenes.map((scene) => scene.id === sceneId ? { ...scene, ...patch } : scene) } }
+      ? { ...node, data: { ...node.data, scenes: node.data.scenes.map((scene) =>
+        scene.id !== sceneId ? scene : subjects ? subjects.edit(scene, patch) : { ...scene, ...patch }) } }
       : node);
   });
 }
@@ -115,14 +119,22 @@ export function restoreDramaSceneImage(projectId: string, sceneId: string, versi
   patchScene(projectId, sceneId, { imageUrl: version.imageUrl, previewImageUrl: version.previewImageUrl, imageHistory: history });
 }
 
+export function dramaShotImageInput(shot: StoryboardPromptSceneItem, assets: SubjectAssetItem[]) {
+  const subjects = createShotSubjects(assets);
+  const scene = subjects.resolve(shot);
+  const references = selectedDramaReferenceImages(scene, assets).map(item => item.imageUrl!);
+  // 首帧只使用画面描述，旧分镜没有首帧描述时才取镜头正文。
+  const title = subjects.sceneText(scene.title, new Set(scene.referenceAssetIds));
+  const prompt = [title, ...(scene.prompt.trim() ? [scene.prompt] : scene.shots)].filter(Boolean).join('\n');
+  return { references, prompt };
+}
+
 async function requestShotImage(projectId: string, sceneId: string, isActive: () => boolean, queued?: SceneImageSettings) {
   const { workflow, storyboard, assets } = currentDrama(projectId);
   const scene = storyboard?.data.scenes.find((item) => item.id === sceneId);
   if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
   if (!scene.prompt.trim() && !(scene.shots || []).some((line) => line.trim())) throw new Error(i18n.t('dramaStudio.promptRequired'));
-  const references = selectedDramaReferenceImages(scene, assets?.data.assetsList || []).map((item) => item.imageUrl!).filter(Boolean);
-  // 首帧图只吃「画面描述」：台词、运镜、音效都不该进图片模型
-  const prompt = (scene.prompt.trim() ? [scene.title, scene.prompt] : [scene.title, ...(scene.shots || [])]).filter(Boolean).join('\n');
+  const { references, prompt } = dramaShotImageInput(scene, assets?.data.assetsList || []);
   const settings = queued ?? sceneImageSettings(scene, workflow);
   if (!settings.model) throw new Error(i18n.t('dramaStudio.chooseImageModel'));
   return requestDramaImageSource(projectId, prompt, references, undefined, {}, settings, isActive);
@@ -249,9 +261,10 @@ export function editableVideoPrompt(scene: StoryboardPromptSceneItem) {
 }
 
 export function dramaVideoInput(scene: StoryboardPromptSceneItem, assets: SubjectAssetItem[], mode: string, supportsAudio: boolean, style: unknown, providerId?: string) {
-  const inputs = dramaVideoReferences(scene, assets, mode, supportsAudio, providerId);
+  const resolved = createShotSubjects(assets).resolve(scene);
+  const inputs = dramaVideoReferences(resolved, assets, mode, supportsAudio, providerId);
   const { speakers, allowAudio } = inputs;
-  const body = editableVideoPrompt(scene);
+  const body = editableVideoPrompt(resolved);
   const videoPrompt = allowAudio ? applyDramaVoiceMentions(body, speakers) : body.replace(/使用\s*@[^\s@，。；：:{}]+?音色(?=\s*(?:说|旁白))/gu, '');
   const payloadPrompt = [normalizeDramaStylePrompt(style), videoPrompt].filter(Boolean).join('\n');
   return { ...inputs, payloadPrompt, mutedReferences: !allowAudio && speakers.length > 0 };

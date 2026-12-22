@@ -31,6 +31,7 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
 }) {
   const mirror = useRef<HTMLSpanElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [mention, setMention] = useState<{ start: number; query: string; left: number; width: number; top: number; bottom: number; up: boolean } | null>(null);
   const [active, setActive] = useState(0);
@@ -43,7 +44,7 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
   );
   const unavailableCount = parts.filter((part) => part.unavailable).length;
   const candidates = mention
-    ? mentions.filter((item) => !mention.query || item.label.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 12)
+    ? mentions.filter((item) => !mention.query || item.label.toLowerCase().includes(mention.query.toLowerCase()))
     : [];
   const metrics = `block w-full whitespace-pre-wrap break-words px-3 py-2.5 text-sm leading-5 [scrollbar-gutter:stable]${fill ? ' h-full' : ''}`;
 
@@ -57,10 +58,19 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
     if (/[\s]/.test(query) || query.length > 24) { setMention(null); return; }
     const prev = at > 0 ? before[at - 1] : '';
     if (/[a-zA-Z0-9_]/.test(prev)) { setMention(null); return; }
+    // 方向键也可能触发 onSelect，查询未变时保留键盘选中项和滚动位置。
+    if (mention?.start === at && mention.query === query) return;
     const rect = el.getBoundingClientRect();
     const up = rect.bottom + MENU_MAX_HEIGHT + 12 > window.innerHeight;
     setMention({ start: at, query, left: rect.left, width: rect.width, top: rect.top, bottom: rect.bottom, up });
+    if (list.current) list.current.scrollTop = 0;
     setActive(0);
+  };
+
+  const moveActive = (step: number) => {
+    const next = (active + step + candidates.length) % candidates.length;
+    setActive(next);
+    list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
   };
 
   const applyMention = (label: string) => {
@@ -80,13 +90,17 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
 
   useEffect(() => {
     if (!mention) return;
-    // 菜单用 fixed 定位，页面滚动 / 窗口尺寸变化后位置会飘，直接关掉更稳
+    // 只有页面或输入框的祖先滚动才会移动锚点，列表和输入框内部滚动应保持菜单打开。
     const close = () => setMention(null);
+    const onScroll = ({ target }: Event) => {
+      const el = area.current;
+      if (target === document || (el && target instanceof Element && target !== el && target.contains(el))) close();
+    };
     window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [mention]);
 
@@ -102,8 +116,11 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
       onChange={event => { setDraft(event.target.value); onChange(event.target.value); syncMention(event.target); }}
       onKeyDown={(event) => {
         if (!mention) return;
-        if (event.key === 'ArrowDown' && candidates.length) { event.preventDefault(); setActive((i) => (i + 1) % candidates.length); return; }
-        if (event.key === 'ArrowUp' && candidates.length) { event.preventDefault(); setActive((i) => (i - 1 + candidates.length) % candidates.length); return; }
+        if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && candidates.length) {
+          event.preventDefault();
+          moveActive(event.key === 'ArrowDown' ? 1 : -1);
+          return;
+        }
         if ((event.key === 'Enter' || event.key === 'Tab') && candidates.length) { event.preventDefault(); applyMention(candidates[Math.min(active, candidates.length - 1)].label); return; }
         if (event.key === 'Escape') { event.preventDefault(); setMention(null); }
       }}
@@ -118,10 +135,10 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
           ...(mention.up ? { bottom: `${window.innerHeight - mention.top + 4}px` } : { top: `${mention.bottom + 4}px` }),
         }}>
         <div className="border-b border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-text-muted">引用主体参考</div>
-        {candidates.length ? <div className="max-h-[200px] space-y-0.5 overflow-y-auto p-1">
+        {candidates.length ? <div ref={list} className="max-h-[200px] space-y-0.5 overflow-y-auto overscroll-y-contain p-1">
           {candidates.map((item, index) => <button key={`${item.id}-${index}`} type="button" role="option" aria-selected={index === active}
             onMouseDown={(event) => { event.preventDefault(); applyMention(item.label); }}
-            onMouseEnter={() => setActive(index)}
+            onMouseMove={() => setActive(index)}
             className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${index === active ? 'bg-white/10 text-text-dark' : 'text-text-muted hover:bg-white/[0.06]'}`}>
             {item.voice
               ? <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-bg-dark"><AudioLines className="h-3.5 w-3.5" /></span>

@@ -1,6 +1,6 @@
 import type { StoryboardPromptSceneItem, SubjectAssetItem } from '@/features/canvas/domain/canvasNodes';
 import type { VideoModelDefinition } from '@/features/canvas/models/types';
-import { createShotSubjects, dramaAssetId } from './dramaShotSubjects';
+import { createShotSubjects, dramaAssetId, preferSceneViews } from './dramaShotSubjects';
 
 export interface DramaReferenceImage {
   id: string;
@@ -9,6 +9,8 @@ export interface DramaReferenceImage {
   type: SubjectAssetItem['type'];
   imageUrl?: string | null;
   variantId?: string;
+  variantTitle?: string;
+  fallbackUrl?: string | null;
   voiceUrl?: string | null;
 }
 
@@ -19,7 +21,8 @@ export function buildDramaReferenceImages(assets: SubjectAssetItem[]): DramaRefe
       { id: assetId, assetId, title: asset.name, type: asset.type, imageUrl: asset.imageUrl, voiceUrl: asset.voiceUrl },
       ...(asset.variants || []).map((variant) => ({
         id: `${assetId}::variant:${variant.id}`, assetId, variantId: variant.id,
-        title: `${asset.name} · ${variant.title}`, type: asset.type, imageUrl: variant.imageUrl,
+        title: `${asset.name} · ${variant.title}`, variantTitle: variant.title, type: asset.type, imageUrl: variant.imageUrl,
+        fallbackUrl: asset.type === 'scene' && !variant.imageUrl?.trim() ? asset.imageUrl?.trim() : undefined,
       })),
     ];
   });
@@ -31,12 +34,13 @@ export function buildDramaReferenceImages(assets: SubjectAssetItem[]): DramaRefe
  * 否则视角在 @ 菜单里会显示成主场景名、被去重掉。
  */
 export function dramaReferenceMentionLabel(item: DramaReferenceImage): string {
-  const [base, ...rest] = item.title.split(' · ');
-  return item.variantId && rest.length ? rest.join(' · ') : base;
+  return (item.variantTitle ?? item.title).trim().replace(/^@+/, '');
 }
 
 function resolveSelectedImages(scene: StoryboardPromptSceneItem, assets: SubjectAssetItem[]) {
-  const selected = new Set(scene.referenceAssetIds ?? createShotSubjects(assets).bind(scene).referenceAssetIds);
+  const selected = new Set(scene.referenceAssetIds
+    ? preferSceneViews(assets, scene.referenceAssetIds, scene.keepSceneBaseIds)
+    : createShotSubjects(assets).bind(scene).referenceAssetIds);
   const all = buildDramaReferenceImages(assets);
   const baseByAsset = new Map(all.filter((item) => !item.variantId).map((item) => [item.assetId, item]));
   const picked = all.filter(item => selected.has(item.id));
@@ -84,7 +88,7 @@ export function dramaVideoReferences(scene: StoryboardPromptSceneItem, assets: S
   const imageNames = new Map<string, string>();
   for (const { item, source } of picked) {
     const url = source.imageUrl?.trim();
-    if (url && !imageNames.has(url)) imageNames.set(url, dramaReferenceMentionLabel(providerId === 'jik' ? item : source));
+    if (url && !imageNames.has(url)) imageNames.set(url, dramaReferenceMentionLabel(providerId === 'jik' || item.type === 'scene' ? item : source));
   }
   return { references, referenceAudios, speakers, allowAudio, missingImages,
     imageNames: references.map(url => imageNames.get(url) ?? ''),

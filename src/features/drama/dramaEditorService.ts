@@ -159,6 +159,7 @@ export function deleteDramaAsset(projectId: string, assetId: string) {
       if (node.id === targets.storyboard?.id && isStoryboardPromptNode(node)) {
         return { ...node, data: { ...node.data, scenes: node.data.scenes.map((scene) => ({
           ...scene, referenceAssetIds: scene.referenceAssetIds?.filter((id) => id !== assetId && !id.startsWith(`${assetId}::variant:`)),
+          keepSceneBaseIds: scene.keepSceneBaseIds?.filter(id => id !== assetId),
         })) } };
       }
       return node;

@@ -423,6 +423,8 @@ export interface StoryboardPromptSceneItem {
   assetSelection: StoryboardPromptAssetSelection;
   assetSelectionManual?: boolean;
   referenceAssetIds?: string[];
+  /** 选过具体视角后，用户又明确勾选、要求一并提交的主场景。 */
+  keepSceneBaseIds?: string[];
   /** 仅用于本条分镜图；为空时使用工作台顶部的图片模型。 */
   imageModelOverride?: string;
   /** 单镜图片的分辨率 / 比例 / 质量覆盖；为空时沿用水台顶部设置 */

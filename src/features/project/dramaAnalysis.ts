@@ -143,7 +143,7 @@ export function storyboardContext(assets: SubjectAssetItem[], options: { rule?: 
     ...variantEntries,
   ]);
   const variantNote = variantEntries.length
-    ? '【素材变体】variantOf指向主素材。scene按机位选场景视角，role按剧情状态选角色造型，tool按物品状态选变体。画面与referenceNames使用对应变体名；说话人及音色仍用角色本名。'
+    ? '【素材变体】variantOf指向主素材。scene按机位选场景视角，role按剧情状态选角色造型，tool按物品状态选变体。选定场景视角后，画面、镜头和referenceNames只引用具体视角名，不重复引用所属主场景。说话人及音色仍用角色本名。'
     : '';
   const shotSeconds = Math.round((options.seconds && options.seconds > 0 ? options.seconds : 5) * 10) / 10;
   const rule = resolveDramaStoryboardRule(options.rule);

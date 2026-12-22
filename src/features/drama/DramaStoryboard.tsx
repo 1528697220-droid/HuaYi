@@ -244,7 +244,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
   const imageGenerationError = imageError(imageModel);
   /** 每条分镜自己带时长，提交视频时按这条算，不再有全局时长开关 */
   const subjects = useMemo(() => createShotSubjects(assets), [assets]);
-  const visible = useMemo(() => scenes.map(scene => scene.referenceAssetIds === undefined ? subjects.bind(scene) : scene), [scenes, subjects]);
+  const visible = useMemo(() => scenes.map(subjects.resolve), [scenes, subjects]);
   const sceneVideos = useMemo(() => new Map(visible.map(scene => {
     const settings = resolveSceneVideo(scene, videoModels, defaults, fallbackModes);
     const { videoModel, selectedMode } = settings;
@@ -301,9 +301,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
 
   const patchScene = (id: string, value: Partial<StoryboardPromptSceneItem>) => saveScenePatch(projectId, id, value);
   const toggleReference = (scene: StoryboardPromptSceneItem, id: string, checked: boolean) => {
-    const next = new Set(scene.referenceAssetIds || []);
-    if (checked) next.add(id); else next.delete(id);
-    patchScene(scene.id, { referenceAssetIds: [...next] });
+    patchScene(scene.id, subjects.toggle(scene, id, checked));
   };
   const selectedReferences = (scene: StoryboardPromptSceneItem) => {
     const selected = new Set(scene.referenceAssetIds || []);
@@ -540,10 +538,12 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
       const voices = referenceOptions.filter(item => !item.variantId && owners.has(item.id) && item.type === 'role' && item.voiceUrl?.trim());
       /** 提示词里 @ 可引用的对象＝这一条分镜「主体参考」栏里的图片与音色 */
       const mentionItems = [
-        ...references.map(item => ({ id: item.id, label: dramaReferenceMentionLabel(item), imageUrl: item.imageUrl })),
+        ...references.map(item => ({ id: item.id, label: dramaReferenceMentionLabel(item), imageUrl: item.fallbackUrl || item.imageUrl })),
         ...voices.map(item => ({ id: `${item.id}::voice`, label: `${item.title.split(' · ')[0]}音色`, voice: true })),
       ].filter((item, position, list) => list.findIndex(other => other.label === item.label) === position);
-      const shotNames = [...subjects.names, ...voices.map(item => `${item.title.split(' · ')[0]}音色`)];
+      const selectedIds = new Set(scene.referenceAssetIds);
+      const annotateShot = (text: string) => subjects.sceneText(text, selectedIds, true);
+      const shotNames = mentionItems.map(item => item.label);
       /**
        * 「用不了的音色」＝角色有，但这条分镜里拿不到 @X音色：
        * 要么角色压根没绑音色，要么绑了音色但没被选进这条分镜的主体参考。
@@ -572,8 +572,11 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
           <div className="flex flex-col gap-1.5">
             {references.map((asset) => <div key={asset.id} title={asset.title}
               className="group relative flex min-h-8 w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md border border-border-dark bg-bg-dark px-1 py-1">
-              {asset.imageUrl && <img src={resolveImageDisplayUrl(asset.imageUrl)} alt="" className="h-10 w-[72px] shrink-0 rounded object-contain" />}
-              <span className="line-clamp-2 min-w-0 flex-1 break-words text-[11px] leading-[14px] text-text-dark">{asset.title}</span>
+              {(asset.fallbackUrl || asset.imageUrl) && <img src={resolveImageDisplayUrl(asset.fallbackUrl || asset.imageUrl!)} alt="" className="h-10 w-[72px] shrink-0 rounded object-contain" />}
+              <span className="min-w-0 flex-1 break-words text-[11px] leading-[14px] text-text-dark">
+                <span className="line-clamp-2">{asset.type === 'scene' ? dramaReferenceMentionLabel(asset) : asset.title}</span>
+                {asset.fallbackUrl && <span className="text-[10px] text-text-muted">{t('dramaStudio.sceneFallback')}</span>}
+              </span>
               {!busy && !scene.videoJobId && <button type="button" aria-label={`${t('dramaStudio.removeReference')}：${asset.title}`} onClick={() => toggleReference(scene, asset.id, false)}
                 className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded bg-black/70 text-white/80 opacity-0 transition group-hover:opacity-100 hover:bg-black/90"><X className="h-2.5 w-2.5" /></button>}
             </div>)}
@@ -600,13 +603,14 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
           {pickerFor === scene.id && <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border-dark p-1.5">
             {referenceOptions.length ? referenceOptions.map((asset) => {
               const checked = (scene.referenceAssetIds || []).includes(asset.id);
-              return <label key={asset.id} className={`flex items-center gap-2 rounded-md p-1 text-[11px] ${asset.imageUrl ? 'cursor-pointer hover:bg-surface-dark/60' : 'cursor-not-allowed opacity-50'}`}>
-                <input type="checkbox" disabled={busy || !asset.imageUrl || !!scene.videoJobId} checked={checked} onChange={(event) => toggleReference(scene, asset.id, event.target.checked)} />
-                {asset.imageUrl
-                  ? <img src={resolveImageDisplayUrl(asset.imageUrl)} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
+              const preview = asset.fallbackUrl || asset.imageUrl;
+              return <label key={asset.id} title={asset.title} className={`flex items-center gap-2 rounded-md p-1 text-[11px] ${preview || checked ? 'cursor-pointer hover:bg-surface-dark/60' : 'cursor-not-allowed opacity-50'}`}>
+                <input type="checkbox" disabled={busy || (!preview && !checked) || !!scene.videoJobId} checked={checked} onChange={(event) => toggleReference(scene, asset.id, event.target.checked)} />
+                {preview
+                  ? <img src={resolveImageDisplayUrl(preview)} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
                   : <span className="h-6 w-6 shrink-0 rounded bg-bg-dark" />}
-                <span className="min-w-0 flex-1 truncate" title={asset.title}>{asset.title}</span>
-                <span className="shrink-0 text-[10px] text-text-muted">{t(`dramaStudio.types.${asset.type}`)}</span>
+                <span className="min-w-0 flex-1 truncate">{asset.type === 'scene' ? dramaReferenceMentionLabel(asset) : asset.title}</span>
+                <span className="shrink-0 text-[10px] text-text-muted">{asset.fallbackUrl ? t('dramaStudio.sceneFallback') : t(`dramaStudio.types.${asset.type}`)}</span>
               </label>;
             }) : <p className="p-2 text-[10px] text-text-muted">{t('dramaStudio.noReferenceAssets')}</p>}
           </div>}
@@ -698,7 +702,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
             {scene.promptBaseline && scene.promptBaseline.prompt.trim() && scene.promptBaseline.prompt !== scene.prompt
               && <div className="flex justify-end"><button type="button" className="shrink-0 text-[11px] text-accent/80 transition-colors hover:text-accent"
                 onClick={() => patchScene(scene.id, { prompt: scene.promptBaseline!.prompt })}>{t('dramaStudio.restoreAnalysisPrompt')}</button></div>}
-            <DramaPromptField fill rows={5} disabled={busy} value={scene.prompt} names={shotNames} annotate={subjects.annotate}
+            <DramaPromptField fill rows={5} disabled={busy} value={scene.prompt} names={shotNames} annotate={annotateShot}
               mentions={mentionItems} unavailableNames={unavailableVoiceNames} emptyHint={t('dramaStudio.mentionEmpty')} onChange={prompt => patchScene(scene.id, { prompt })} />
           </div>
         </div>
@@ -794,7 +798,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
               onRestore={(version) => restoreDramaSceneVideo(projectId, scene.id, version)} />
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
-            <DramaPromptField fill rows={6} disabled={busy} value={editableVideoPrompt(scene)} names={shotNames} annotate={subjects.annotate}
+            <DramaPromptField fill rows={6} disabled={busy} value={editableVideoPrompt(scene)} names={shotNames} annotate={annotateShot}
               mentions={mentionItems} unavailableNames={unavailableVoiceNames} emptyHint={t('dramaStudio.mentionEmpty')} onChange={text => patchScene(scene.id, editVideoText(text))} />
           </div>
           {blocked && !videoTask && !scene.videoJobId && <p role="status" className="text-xs text-amber-500">{blocked}</p>}

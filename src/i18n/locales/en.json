@@ -702,6 +702,7 @@
     "dialogueHint": "Format: @role 使用@role音色说：{line}; narration: @role 使用@role音色旁白：{narration} (sent with the shots above)",
     "dialogueEmpty": "No dialogue in this segment, or it was not written during analysis. You can add it manually — it is sent to the model when generating video.",
     "subjectReference": "Subject references",
+    "sceneFallback": "Using base",
     "noSubjectReference": "None yet — tap + to add",
     "relatedReferences": "Related references",
     "noRelatedReferences": "No assets matched in the prompt",

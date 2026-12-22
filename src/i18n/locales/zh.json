@@ -700,6 +700,7 @@
     "dialogueHint": "格式：@角色使用@角色音色说：{台词}；旁白用 @角色使用@角色音色旁白：{旁白}（生成视频时会与上方镜头一起送给模型）",
     "dialogueEmpty": "这一段没有台词，或分析时未写出。可手动补充，生成视频时会一起送给模型。",
     "subjectReference": "主体参考",
+    "sceneFallback": "暂用主图",
     "noSubjectReference": "暂无引用，点 + 添加",
     "relatedReferences": "关联参考",
     "noRelatedReferences": "提示词里没有匹配到素材",
