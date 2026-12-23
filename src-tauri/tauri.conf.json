@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "华艺画布",
   "mainBinaryName": "华艺画布",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "identifier": "com.huayi.canvas",
   "build": {
     "beforeDevCommand": "npm run dev",
