@@ -45,6 +45,7 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
   const providerEnabled = useSettingsStore((state) => state.providerEnabled);
   const aiWorkflowRules = useSettingsStore((state) => state.aiWorkflowRules);
   const setLastSelectedModelId = useSettingsStore((state) => state.setLastSelectedModelId);
+  const setGlobalMediaOutputDefaults = useSettingsStore((state) => state.setGlobalMediaOutputDefaults);
   const lastTextModelId = useSettingsStore((state) => state.lastSelectedModelIds?.text);
   const imageModels = useMemo(() => listImageModels(customProviders, providerEnabled), [customProviders, providerEnabled]);
   const textModels = useMemo(() => listTextModels(customProviders, providerEnabled), [customProviders, providerEnabled]);
@@ -408,12 +409,17 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
                   placeholder={t('dramaStudio.chooseImageModel')} placeholderDisabled models={imageModels} onChange={(modelId) => {
                     const model = imageModels.find((item) => item.id === modelId);
                     if (model) {
-                      patch({ imageModel: model.id, imageOptions: {}, size: model.defaultResolution, aspectRatio: model.defaultAspectRatio });
+                      const preferredRatio = model.aspectRatios.some((item) => item.value === useSettingsStore.getState().globalMediaOutputDefaults.imageAspectRatio)
+                        ? useSettingsStore.getState().globalMediaOutputDefaults.imageAspectRatio
+                        : model.aspectRatios.find((item) => item.value === '16:9')?.value || model.defaultAspectRatio;
+                      const preferredSize = resolveImageModelResolutions(model, model.defaultExtraParams).find((item) => item.value === useSettingsStore.getState().globalMediaOutputDefaults.imageResolution)?.value
+                        || model.defaultResolution;
+                      patch({ imageModel: model.id, imageOptions: {}, size: preferredSize, aspectRatio: preferredRatio });
                       setLastSelectedModelId('image', model.id);
                     }
                   }} /></label>
-                <label className="space-y-2 text-xs text-text-muted"><span>{t('dramaStudio.resolution')}</span><UiSelect className="w-full" disabled={busy || !imageModel} value={resolutions.find((item) => item.value === workflow.size)?.value || imageModel?.defaultResolution || ''} onChange={(event) => patch({ size: event.target.value })}>{resolutions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</UiSelect></label>
-                <label className="space-y-2 text-xs text-text-muted"><span>{t('dramaStudio.aspectRatio')}</span><UiSelect className="w-full" disabled={busy || !imageModel} value={imageModel?.aspectRatios.find((item) => item.value === workflow.aspectRatio)?.value || imageModel?.defaultAspectRatio || ''} onChange={(event) => patch({ aspectRatio: event.target.value })}>{imageModel?.aspectRatios.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</UiSelect></label>
+                <label className="space-y-2 text-xs text-text-muted"><span>{t('dramaStudio.resolution')}</span><UiSelect className="w-full" disabled={busy || !imageModel} value={resolutions.find((item) => item.value === workflow.size)?.value || imageModel?.defaultResolution || ''} onChange={(event) => { patch({ size: event.target.value }); setGlobalMediaOutputDefaults({ imageResolution: event.target.value }); }}>{resolutions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</UiSelect></label>
+                <label className="space-y-2 text-xs text-text-muted"><span>{t('dramaStudio.aspectRatio')}</span><UiSelect className="w-full" disabled={busy || !imageModel} value={imageModel?.aspectRatios.find((item) => item.value === workflow.aspectRatio)?.value || imageModel?.defaultAspectRatio || ''} onChange={(event) => { patch({ aspectRatio: event.target.value }); setGlobalMediaOutputDefaults({ imageAspectRatio: event.target.value }); }}>{imageModel?.aspectRatios.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</UiSelect></label>
                 <DramaImageQuality model={imageModel} options={workflow.imageOptions} disabled={busy}
                   onChange={imageOptions => patch({ imageOptions })} />
                 {imageModel && <DramaJikImagePrice model={imageModel} size={workflow.size} />}
@@ -518,7 +524,14 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
             storyboardImageAspectRatio={workflow.storyboardImageAspectRatio}
             defaultImageModel={workflow.imageModel} defaultImageAspectRatio={workflow.aspectRatio}
             onImageSettings={(settings) => patch(settings)}
-            onVideoSettings={(settings) => patch(settings)}
+            onVideoSettings={(settings) => {
+              patch(settings);
+              setGlobalMediaOutputDefaults({
+                ...(settings.videoSize ? { videoResolution: settings.videoSize } : {}),
+                ...(settings.videoAspectRatio && settings.videoAspectRatio !== 'adaptive' && settings.videoAspectRatio !== 'auto'
+                  ? { videoAspectRatio: settings.videoAspectRatio } : {}),
+              });
+            }}
             onAnalyze={(ids, model) => void execute(() => analyzeProjectStoryboard(project.id, ids, model,
               (message) => { if (isActive()) setStatus(message); }, isActive))}
             onGenerateImage={enqueueSceneImage}

@@ -8,6 +8,7 @@ import {
 } from '@xyflow/react';
 import { AlertTriangle, Download, FileVideo, History, Image as ImageIcon, Mic2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RetrieveImageButton } from './RetrieveImageButton';
 
 import {
   CANVAS_NODE_TYPES,
@@ -328,6 +329,9 @@ export const ImageNode = memo(({ id, data, selected, type, width, height }: Imag
       <div
         className={`relative h-full w-full overflow-hidden rounded-xl border border-[rgba(255,255,255,0.24)] ${hasGenerationError ? 'bg-[rgba(127,29,29,0.2)]' : 'bg-bg-dark/60'}`}
       >
+        {isExportResultNode && data.generationUnconfirmed === true && <div className="absolute bottom-1 right-1 z-10">
+          <RetrieveImageButton id={id} data={data} />
+        </div>}
         {data.imageUrl ? (
           <CanvasNodeImage
             src={imageSource ?? ''}

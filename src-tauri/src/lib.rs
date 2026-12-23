@@ -219,10 +219,7 @@ pub fn run() {
             project_state::delete_project_record,
             system::get_runtime_system_info,
             system::get_machine_code,
-            update::check_latest_release_tag,
             update::fetch_update_manifest,
-            update::download_update_installer,
-            update::run_update_installer,
             update::download_and_run_update,
         ])
         .run(tauri::generate_context!())

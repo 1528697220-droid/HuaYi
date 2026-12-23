@@ -31,6 +31,7 @@ export interface RunningHubConnectionTestResult {
 export type GenerationJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'not_found';
 
 export interface GenerationJobStatus {
+  uncertain?: boolean;
   job_id: string;
   status: GenerationJobState;
   result?: string | null;

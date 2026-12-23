@@ -72,7 +72,7 @@ try {
     browserAiGateway[method] = async payload => payload.extraParams;
     const params = await canvasAiGateway[method]({
       model: 'custom-huayi/demo', prompt: 'test', size: '1k', aspectRatio: '1:1',
-      extraParams: { custom_provider_api_key: 'stale-node-value', custom_provider_base_url: 'https://invalid.test', custom_provider_request_model: 'demo' },
+      extraParams: { custom_provider_media_type: 'text', custom_provider_api_key: 'stale-node-value', custom_provider_base_url: 'https://invalid.test', custom_provider_request_model: 'demo' },
     });
     assert.equal(params.custom_provider_api_key, 'manually-entered-key');
     assert.equal(params.custom_provider_base_url, 'https://example.test/v1');

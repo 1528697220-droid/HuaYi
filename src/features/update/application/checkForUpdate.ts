@@ -11,9 +11,14 @@ export interface UpdateCheckResult {
   currentVersion?: string;
   notes?: string;
   url?: string;
+  size?: number;
   pubDate?: string;
   error?: 'network' | 'unknown';
   force?: boolean;
+}
+
+interface UpdateManifestWithPlatforms extends UpdateManifest {
+  platforms?: Record<string, UpdateManifest>;
 }
 
 type VersionSuppressionMode = 'today' | 'forever';
@@ -143,58 +148,56 @@ function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-export async function checkForUpdate(): Promise<UpdateCheckResult> {
+export async function checkForUpdate(
+  manifestFetcher: typeof fetchUpdateManifest = fetchUpdateManifest,
+  versionReader: typeof getVersion = getVersion,
+): Promise<UpdateCheckResult> {
   try {
-    const currentVersion = normalizeVersion(await getVersion());
+    const currentVersion = normalizeVersion(await versionReader());
     if (!currentVersion) {
       return { hasUpdate: false };
     }
 
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
-
+    // The native updater chooses the installer for the actual build target.
     let manifest: UpdateManifest | null = null;
-
     if (isTauri()) {
-      try {
-        manifest = await fetchUpdateManifest(UPDATE_MANIFEST_URL);
-      } catch {
-        return { hasUpdate: false, error: 'network' };
-      } finally {
-        window.clearTimeout(timeoutId);
-      }
+      manifest = await manifestFetcher(UPDATE_MANIFEST_URL).catch(() => null);
     } else {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetch(UPDATE_MANIFEST_URL, {
           method: 'GET',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
-
         if (!response.ok) {
           return { hasUpdate: false, error: 'network' };
         }
-
-        manifest = await response.json() as UpdateManifest;
+        const data = await response.json() as UpdateManifestWithPlatforms;
+        const isMac = /Mac|iPhone|iPad|iPod/i.test(
+          `${navigator.platform} ${navigator.userAgent}`
+        );
+        manifest = data.platforms?.[isMac ? 'macos' : 'windows'] ?? data;
       } finally {
         window.clearTimeout(timeoutId);
       }
     }
-
-    const latestTag = normalizeVersion(manifest?.version ?? '');
-    if (!latestTag) {
-      return { hasUpdate: false };
+    if (!manifest?.version || !manifest.url) {
+      return { hasUpdate: false, error: 'network' };
     }
+    const latestTag = normalizeVersion(manifest.version);
 
     if (compareVersions(latestTag, currentVersion) > 0) {
       return {
         hasUpdate: true,
         latestVersion: latestTag,
         currentVersion,
-        notes: manifest?.notes ?? '',
-        url: manifest?.url ?? '',
-        pubDate: manifest?.pubDate ?? '',
-        force: manifest?.force === true,
+        notes: manifest.notes ?? '',
+        url: manifest.url,
+        size: manifest.size ?? undefined,
+        pubDate: manifest.pubDate ?? '',
+        force: false,
       };
     }
 

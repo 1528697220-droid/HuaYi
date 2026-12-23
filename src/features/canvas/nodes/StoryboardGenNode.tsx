@@ -12,6 +12,7 @@ import {
 import { Handle, Position, useUpdateNodeInternals, useViewport } from '@xyflow/react';
 import { ArrowUp, Minus, Plus, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RetrieveImageButton } from './RetrieveImageButton';
 import { normalizeImageQuality, resetImageSelection } from '../models/imageQuality';
 
 import {
@@ -582,6 +583,7 @@ export const StoryboardGenNode = memo(({ id, data, selected, width, height }: St
   const providerEnabled = useSettingsStore((state) => state.providerEnabled);
   const globalImageStyle = useSettingsStore((state) => state.globalImageStyle);
   const setLastSelectedModelId = useSettingsStore((state) => state.setLastSelectedModelId);
+  const setGlobalMediaOutputDefaults = useSettingsStore((state) => state.setGlobalMediaOutputDefaults);
 
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1632,6 +1634,7 @@ export const StoryboardGenNode = memo(({ id, data, selected, width, height }: St
         </div>
       )}
 
+      <RetrieveImageButton id={id} data={data} />
       {error && <div className="mb-1.5 shrink-0 text-[10px] text-red-400">{error}</div>}
 
       {/* AI Parameters */}
@@ -1655,12 +1658,14 @@ export const StoryboardGenNode = memo(({ id, data, selected, width, height }: St
               generationErrorDetails: null,
             });
           }}
-          onResolutionChange={(resolution) =>
-            updateNodeData(id, { size: resolution as ImageSize })
-          }
-          onAspectRatioChange={(aspectRatio) =>
-            updateNodeData(id, { requestAspectRatio: aspectRatio })
-          }
+          onResolutionChange={(resolution) => {
+            updateNodeData(id, { size: resolution as ImageSize });
+            setGlobalMediaOutputDefaults({ imageResolution: resolution });
+          }}
+          onAspectRatioChange={(aspectRatio) => {
+            updateNodeData(id, { requestAspectRatio: aspectRatio });
+            if (aspectRatio !== AUTO_REQUEST_ASPECT_RATIO) setGlobalMediaOutputDefaults({ imageAspectRatio: aspectRatio });
+          }}
           extraParams={nodeData.extraParams}
           onExtraParamChange={(key, value) =>
             updateNodeData(id, {

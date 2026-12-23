@@ -255,6 +255,7 @@ export const GroupNode = memo(({ id, data, selected }: GroupNodeProps) => {
   const globalImageStyle = useSettingsStore((state) => state.globalImageStyle);
   const lastSelectedModelIds = useSettingsStore((state) => state.lastSelectedModelIds);
   const setLastSelectedModelId = useSettingsStore((state) => state.setLastSelectedModelId);
+  const setGlobalMediaOutputDefaults = useSettingsStore((state) => state.setGlobalMediaOutputDefaults);
   const resolvedTitle = useMemo(
     () => resolveNodeDisplayName(CANVAS_NODE_TYPES.group, data),
     [data]
@@ -1001,8 +1002,14 @@ const assetGroupMaxScrollRow = useMemo(
           setLastSelectedModelId('image', modelId);
           applyGroupImageSettings({ model: modelId });
         }}
-        onResolutionChange={(resolution) => applyGroupImageSettings({ size: resolution as ImageSize })}
-        onAspectRatioChange={(aspectRatio) => applyGroupImageSettings({ requestAspectRatio: aspectRatio })}
+        onResolutionChange={(resolution) => {
+          applyGroupImageSettings({ size: resolution as ImageSize });
+          setGlobalMediaOutputDefaults({ imageResolution: resolution });
+        }}
+        onAspectRatioChange={(aspectRatio) => {
+          applyGroupImageSettings({ requestAspectRatio: aspectRatio });
+          if (aspectRatio !== AUTO_REQUEST_ASPECT_RATIO) setGlobalMediaOutputDefaults({ imageAspectRatio: aspectRatio });
+        }}
         triggerSize="sm"
         showProviderName={false}
         chipClassName="!min-h-9 !h-9 !rounded-md !px-2 !text-[13px] !leading-tight !gap-1 border border-white/10 bg-[#101116] text-white hover:border-white/22"

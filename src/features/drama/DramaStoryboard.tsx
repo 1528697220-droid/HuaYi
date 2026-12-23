@@ -671,12 +671,27 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
               }}><Upload className="h-3.5 w-3.5" /></button>
             {imageTask?.status === 'unknown' ? (
               <>
-              {imageTask.imageIssue && imageResultAvailable(imageTask) && (
+              {(imageTask.imageReceipt || (imageTask.imageIssue && imageResultAvailable(imageTask))) && (
                 <UiButton className="shrink-0 gap-1" disabled={busy}
                   title={t('dramaStudio.imageResult.retrieveHint')}
                   onClick={() => useDramaTaskQueue.getState().retrieveImage(imageTask.id)}>
                   <RotateCcw className="h-3.5 w-3.5" />{t('dramaStudio.imageResult.retrieve')}
                 </UiButton>
+              )}
+              {imageTask.imageReceipt && (
+                <div className="inline-flex shrink-0 items-center gap-2">
+                  <ModelPriceBadge model={sceneImage.model} resolution={sceneImage.size} />
+                  <UiButton className="shrink-0 gap-1" title={t('dramaStudio.newShotImageHint')}
+                    disabled={busy || !!sceneImage.error || !canQueueSceneImage(scene)}
+                    onClick={() => {
+                      const queue = useDramaTaskQueue.getState();
+                      if (!queue.items.some(item => item.id === imageTask.id && item.status === 'unknown')) return;
+                      queue.acknowledge(imageTask.id);
+                      onGenerateImage(scene.id);
+                    }}>
+                    <ImagePlus className="h-3.5 w-3.5" />{t('dramaStudio.regenerate')}
+                  </UiButton>
+                </div>
               )}
               <UiButton className="shrink-0 gap-1 border-amber-500/50 text-amber-500" disabled={busy}
                 onClick={() => {
@@ -695,6 +710,16 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
             )}
             <DramaSceneImageError task={imageTask} />
             {scene.imageModelOverride && sceneImage.error && <p role="status" className="w-full text-xs text-amber-500">{sceneImage.error}</p>}
+            {scene.imageUrl?.trim() && (selectedMode === 'text_to_video'
+              ? <span className="text-xs text-text-muted">{t('dramaStudio.textVideoIgnoresImages')}</span>
+              : <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-dark"
+                  title={t('dramaStudio.useShotImageHint')}>
+                  <input type="checkbox" className="h-3.5 w-3.5 accent-[rgb(var(--accent-rgb))]"
+                    disabled={busy || !!videoTask || !!scene.videoJobId}
+                    checked={scene.useShotImageForVideo !== false}
+                    onChange={event => patchScene(scene.id, { useShotImageForVideo: event.target.checked })} />
+                  {t('dramaStudio.useShotImageForVideo')}
+                </label>)}
             <DramaMediaHistory kind="image" versions={scene.imageHistory} disabled={busy || imageWorking}
               onRestore={(version) => restoreDramaSceneImage(projectId, scene.id, version)} />
           </div>

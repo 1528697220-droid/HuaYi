@@ -76,8 +76,9 @@ export function dramaVideoReferences(scene: StoryboardPromptSceneItem, assets: S
     owners.has(dramaAssetId(asset, index)) && asset.type === 'role' && asset.voiceUrl?.trim());
   const multimodal = mode === 'universal_reference';
   const allowAudio = supportsAudio && (providerId !== 'jik' || multimodal);
+  const shotImage = scene.useShotImageForVideo === false ? undefined : scene.imageUrl?.trim();
   const references = mode === 'text_to_video' ? [] : [...new Set(
-    [scene.imageUrl, ...picked.map(({ source }) => source.imageUrl)]
+    [shotImage, ...picked.map(({ source }) => source.imageUrl)]
       .map(value => value?.trim()).filter((value): value is string => Boolean(value))
   )];
   const referenceAudios = allowAudio ? [...new Set(speakers.map(asset => asset.voiceUrl!.trim()))] : [];
@@ -92,7 +93,7 @@ export function dramaVideoReferences(scene: StoryboardPromptSceneItem, assets: S
   }
   return { references, referenceAudios, speakers, allowAudio, missingImages,
     imageNames: references.map(url => imageNames.get(url) ?? ''),
-    hasSelection: !!scene.imageUrl?.trim() || picked.length > 0 };
+    hasSelection: !!shotImage || picked.length > 0 };
 }
 
 export function selectedDramaReferenceAssetIds(scene: StoryboardPromptSceneItem, assets: SubjectAssetItem[]) {

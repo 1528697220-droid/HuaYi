@@ -48,8 +48,9 @@ export interface AiGateway {
   setApiKey: (provider: string, apiKey: string) => Promise<void>;
   generateImage: (payload: GenerateImagePayload) => Promise<string>;
   generateText: (payload: GenerateImagePayload) => Promise<string>;
-  submitGenerateImageJob: (payload: GenerateImagePayload) => Promise<string>;
+  submitGenerateImageJob: (payload: GenerateImagePayload, onImageReceipt?: (id: string) => void) => Promise<string>;
   getGenerateImageJob: (jobId: string, resumeVideo?: boolean) => Promise<{
+    uncertain?: boolean;
     job_id: string;
     status: 'queued' | 'running' | 'succeeded' | 'failed' | 'not_found';
     result?: string | null;

@@ -438,6 +438,7 @@ export interface StoryboardPromptSceneItem {
   remoteVideoUrl?: string | null;
   videoHistory?: DramaMediaVersion[];
   /** 下一次生成的单镜选择；不改动已提交任务的 videoModel 和 videoProviderId。 */
+  useShotImageForVideo?: boolean;
   videoModelOverride?: string;
   videoModeOverride?: string;
   /** 单镜分辨率 / 比例覆盖；为空时沿用工作台顶部设置 */

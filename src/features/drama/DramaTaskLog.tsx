@@ -103,6 +103,10 @@ export function DramaTaskLog({ projectId }: { projectId: string }) {
                 <span className={task.status === 'failed' ? 'text-red-300' : 'text-text-muted'}>
                   {task.canceling && task.status === 'running' ? t('dramaStudio.taskCanceling') : t(STATUS_LABEL_KEY[task.status])}
                 </span>
+                {task.status === 'unknown' && task.imageReceipt && <button type="button" className="text-accent"
+                  title={t('dramaStudio.imageResult.retrieveHint')} onClick={() => useDramaTaskQueue.getState().retrieveImage(task.id)}>
+                  {t('dramaStudio.imageResult.retrieve')}
+                </button>}
                 {task.status === 'unknown' && <button type="button" className="text-amber-300"
                   title={t('dramaStudio.taskVerified')} aria-label={t('dramaStudio.taskVerified')}
                   onClick={() => {

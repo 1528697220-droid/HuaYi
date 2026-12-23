@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { isTauri } from '@tauri-apps/api/core';
 
 import {
+  AUTO_REQUEST_ASPECT_RATIO,
   CANVAS_NODE_TYPES,
   type CanvasEdge,
   type CanvasNode,
@@ -1027,6 +1028,7 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
   const providerEnabled = useSettingsStore((state) => state.providerEnabled);
   const globalImageStyle = useSettingsStore((state) => state.globalImageStyle);
   const setLastSelectedModelId = useSettingsStore((state) => state.setLastSelectedModelId);
+  const setGlobalMediaOutputDefaults = useSettingsStore((state) => state.setGlobalMediaOutputDefaults);
 
   useEffect(() => {
     if (!data.isGenerating) {
@@ -4020,8 +4022,14 @@ export const VideoGenNode = memo(({ id, data, selected, width, height }: VideoGe
                 generationErrorDetails: null,
               });
             }}
-            onResolutionChange={(resolution) => updateNodeData(id, { size: resolution })}
-            onAspectRatioChange={(aspectRatio) => updateNodeData(id, { requestAspectRatio: aspectRatio })}
+            onResolutionChange={(resolution) => {
+              updateNodeData(id, { size: resolution });
+              setGlobalMediaOutputDefaults({ videoResolution: resolution });
+            }}
+            onAspectRatioChange={(aspectRatio) => {
+              updateNodeData(id, { requestAspectRatio: aspectRatio });
+              if (aspectRatio !== AUTO_REQUEST_ASPECT_RATIO) setGlobalMediaOutputDefaults({ videoAspectRatio: aspectRatio });
+            }}
             extraParams={data.extraParams}
             onExtraParamChange={(key, value) =>
               updateNodeData(id, {

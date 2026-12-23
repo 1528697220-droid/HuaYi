@@ -17,6 +17,7 @@ import {
   checkForUpdate,
   isUpdateVersionSuppressed,
   suppressUpdateVersion,
+  type UpdateCheckResult,
 } from './features/update/application/checkForUpdate';
 import {
   subscribeOpenGlobalErrorDialog,
@@ -75,11 +76,7 @@ function App() {
   const setEnableUpdateDialog = useSettingsStore((state) => state.setEnableUpdateDialog);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialCategory, setSettingsInitialCategory] = useState<SettingsCategory>('providers');
-  const [showUpdateDialog, setShowUpdateDialog] = useState(false);
-  const [latestVersion, setLatestVersion] = useState<string>('');
-  const [currentVersion, setCurrentVersion] = useState<string>('');
-  const [updateNotes, setUpdateNotes] = useState<string>('');
-  const [updateUrl, setUpdateUrl] = useState<string>('');
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [globalError, setGlobalError] = useState<GlobalErrorDialogDetail | null>(null);
   const token = useAuthStore((state) => state.token);
   const settingsReady = useSettingsStore((state) => state.isHydrated);
@@ -191,13 +188,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!isHydrated) {
+    if (!isHydrated || !settingsReady) {
       return;
     }
 
     let cancelled = false;
     const runUpdateCheck = async () => {
-      if (!autoCheckAppUpdateOnLaunch) {
+      if (!autoCheckAppUpdateOnLaunch || !enableUpdateDialog) {
         return;
       }
       const result = await checkForUpdate();
@@ -205,16 +202,11 @@ function App() {
         !cancelled
         && result.hasUpdate
         && result.latestVersion
-        && enableUpdateDialog
       ) {
         if (isUpdateVersionSuppressed(result.latestVersion)) {
           return;
         }
-        setLatestVersion(result.latestVersion ?? '');
-        setCurrentVersion(result.currentVersion ?? '');
-        setUpdateNotes(result.notes ?? '');
-        setUpdateUrl(result.url ?? '');
-        setShowUpdateDialog(true);
+        setAvailableUpdate(result);
       }
     };
 
@@ -224,6 +216,7 @@ function App() {
     };
   }, [
     isHydrated,
+    settingsReady,
     autoCheckAppUpdateOnLaunch,
     enableUpdateDialog,
   ]);
@@ -234,14 +227,8 @@ function App() {
       return result.error ? 'failed' : 'up-to-date';
     }
 
-    setLatestVersion(result.latestVersion ?? '');
-    setCurrentVersion(result.currentVersion ?? '');
-    setUpdateNotes(result.notes ?? '');
-    setUpdateUrl(result.url ?? '');
-
-    if (enableUpdateDialog) {
-      setShowUpdateDialog(true);
-    }
+    // A user-initiated check can reopen an update they previously dismissed.
+    setAvailableUpdate(result);
 
     return 'has-update';
   };
@@ -252,11 +239,11 @@ function App() {
       return;
     }
 
-    if (!latestVersion) {
+    if (!availableUpdate?.latestVersion) {
       return;
     }
 
-    suppressUpdateVersion(latestVersion, mode === 'today-version' ? 'today' : 'forever');
+    suppressUpdateVersion(availableUpdate.latestVersion, mode === 'today-version' ? 'today' : 'forever');
   };
 
   if (!isHydrated) {
@@ -315,13 +302,14 @@ function App() {
           initialCategory={settingsInitialCategory}
           onCheckUpdate={handleManualCheckUpdate}
         />}
-        {showUpdateDialog && <UpdateAvailableDialog
-          isOpen={showUpdateDialog}
-          onClose={() => setShowUpdateDialog(false)}
-          latestVersion={latestVersion}
-          currentVersion={currentVersion}
-          notes={updateNotes}
-          updateUrl={updateUrl}
+        {availableUpdate && <UpdateAvailableDialog
+          isOpen
+          onClose={() => setAvailableUpdate(null)}
+          latestVersion={availableUpdate.latestVersion}
+          currentVersion={availableUpdate.currentVersion}
+          notes={availableUpdate.notes}
+          updateUrl={availableUpdate.url}
+          updateSize={availableUpdate.size}
           onApplyIgnore={handleApplyIgnore}
         />}
         {globalError && <GlobalErrorDialog

@@ -29,7 +29,8 @@ export function DramaSceneImageStatus({ task, paused, hasImage }: {
   const pending = task.status === 'pending';
   const unknown = task.status === 'unknown';
   const failed = task.status === 'failed';
-  const label = unknown && task.imageIssue
+  const label = unknown && task.imageReceipt ? task.error || t('ai.imageCheckLater')
+    : unknown && task.imageIssue
     ? t(`dramaStudio.imageResult.${imageResultAvailable(task) || task.imageIssue === 'invalid' ? task.imageIssue : 'expired'}`)
     : unknown ? t('dramaStudio.imageUnconfirmed')
     : failed ? t('dramaStudio.taskFailed')

@@ -81,6 +81,16 @@ function pearVideoFamilyKey(model: HuayiModelSnapshot): HuayiFamilyDescriptor | 
 }
 
 /**
+ * 灵动：id 形如 `lingdong/<raw>`，版本/分辨率/优惠都写在 raw 里，每个 raw 是独立档位。
+ * 默认显示原始名（去掉渠道前缀），自定义显示名由外层统一覆盖。
+ */
+function lingdongFamilyKey(model: HuayiModelSnapshot): HuayiFamilyDescriptor {
+  const raw = (model.raw || model.id.replace(/^lingdong\//u, '')).trim() || model.id;
+  const tier = (model.resolution || model.pixels || '').trim();
+  return { key: raw, label: raw, value: normalizeTierLabel(tier) || 'HD' };
+}
+
+/**
  * 888 渠道：模型 id 自身带分辨率与计价后缀，如
  * `C5-happywan-720p`、`C3-happywan4-480p-sec`、`C3-happywan4-480p-call`、
  * `C3-seedance2.5-flash-1080p`。
@@ -116,16 +126,23 @@ function buildHuayiModelFamilies(source: HuayiModelSnapshot[]): HuayiModelFamily
 
     const descriptor = item.provider === 'pear'
       ? (item.kind === 'image' ? pearImageFamilyKey(item) : pearVideoFamilyKey(item))
-      : eightEightFamilyKey(item);
+      : item.provider === 'lingdong'
+        ? lingdongFamilyKey(item)
+        : eightEightFamilyKey(item);
     if (!descriptor) continue;
     if (item.kind === 'video' && /pCall$/iu.test(item.id)) {
       descriptor.label = item.id.replace(/-\d+pCall$/iu, '') + '（按条）';
     }
 
-    const label = descriptor.label
+    const baseLabel = descriptor.label
       ?? (item.provider === 'pear'
         ? ((item.raw || descriptor.key).replace(/^pear\//u, '') || descriptor.key)
         : descriptor.key);
+    const customName = typeof item.displayName === 'string' ? item.displayName.trim() : '';
+    // 自定义显示名替换基础名；按条计费的模型族仍保留「（按条）」区分。
+    const label = customName
+      ? `${customName}${/（按条）$/u.test(baseLabel) ? '（按条）' : ''}`
+      : baseLabel;
 
     const familyKey = `${item.kind}:${descriptor.key}`;
     let family = families.get(familyKey);
@@ -251,7 +268,10 @@ export function buildHuayiProviderModels(source: HuayiModelSnapshot[]): CustomAp
     const raw = item.raw.trim();
     if (!/^[\w.-]{1,128}$/u.test(raw) || seen.has(raw)) continue;
     seen.add(raw);
-    models.push({ id: raw, requestModel: raw, displayName: raw, mediaType: 'text', enabled: true });
+    const displayName = typeof item.displayName === 'string' && item.displayName.trim()
+      ? item.displayName.trim()
+      : raw;
+    models.push({ id: raw, requestModel: raw, displayName, mediaType: 'text', enabled: true });
   }
   return models;
 }

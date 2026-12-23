@@ -3,11 +3,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { useProjectStore } from '@/stores/projectStore';
 import { isRetryProhibited, isUncertainError } from '@/features/canvas/application/generationOutcome';
-import { generateDramaAssetImage, regenerateDramaAssetImage, type DramaRegenRequest } from './dramaAssetService';
+import { applyDramaAssetImage, generateDramaAssetImage, regenerateDramaAssetImage, type DramaImageReceipt, type DramaRegenRequest } from './dramaAssetService';
+import { canvasAiGateway } from '@/features/canvas/application/canvasServices';
+import { ImageRejected, waitForImage } from '@/features/canvas/infrastructure/huayiImageJobs';
 import { getDramaWorkflowNodes } from './dramaEditorService';
 import { generateDramaStoryboardImage, patchScene, submitDramaSceneVideo } from './dramaStoryboardService';
 import { sceneImageSettings, type SceneImageSettings } from './dramaSceneImageSettings';
-import { forgetImageResult, imageResultAvailable, ImageResultError, type ImageResultIssue } from './dramaImageResult';
+import { forgetImageResult, imageResultAvailable, ImageResultError, prepareAssetResult, type ImageResultIssue } from './dramaImageResult';
 
 export type DramaTaskKind = 'assetImage' | 'sceneImage' | 'sceneVideo';
 export type DramaTaskStatus = 'pending' | 'running' | 'submitted' | 'generating' | 'unknown' | 'done' | 'failed' | 'canceled';
@@ -36,6 +38,7 @@ export interface DramaTaskInput {
 }
 
 export interface DramaTask extends DramaTaskInput {
+  imageReceipt?: DramaImageReceipt;
   imageIssue?: ImageResultIssue;
   assetRemaining?: number;
   receipt?: Receipt;
@@ -84,6 +87,10 @@ function restoreImageTasks(items: DramaTask[]) {
       && (task.finishedAt ?? task.createdAt) >= (previous.finishedAt ?? previous.createdAt))) latest.set(key, task);
   }
   return items.map((task): DramaTask => {
+    if (task.imageReceipt) {
+      if (task.canceling) return { ...task, status: 'canceled', canceling: false, imageReceipt: undefined };
+      return task.status === 'running' ? { ...task, status: 'pending' } : task;
+    }
     // Older builds mislabeled a returned JIK result as a failed generation. Never bulk-resubmit it.
     const legacy = task.kind === 'sceneImage' && task.status === 'failed'
       && task.image?.model?.startsWith('jik/') && task.error === '生成结果无法解析为图片';
@@ -249,14 +256,16 @@ export const useDramaTaskQueue = create<DramaTaskQueueState>()(
       },
       retrieveImage: (id) => {
         const task = get().items.find(item => item.id === id);
-        if (task?.status !== 'unknown' || task.kind !== 'sceneImage' || !task.imageIssue || !projectIsOpen(task.projectId)) return;
-        if (!imageResultAvailable(task)) {
+        if (task?.status !== 'unknown' || !projectIsOpen(task.projectId)) return;
+        if (!task.imageReceipt && (task.kind !== 'sceneImage' || !task.imageIssue)) return;
+        if (!task.imageReceipt && !imageResultAvailable(task)) {
           get()._finish(id, 'unknown', i18n.t('dramaStudio.imageResult.expired'), undefined, 'expired');
           return;
         }
         // Preserve imageIssue while queued: even after a restart this must never submit a new generation.
         set(state => ({ items: state.items.map(item => item.id === id
-          ? { ...item, status: 'pending' as const, error: undefined, startedAt: undefined } : item) }));
+          ? { ...item, status: 'pending' as const, error: undefined, startedAt: undefined,
+              imageIssue: item.imageReceipt ? 'download' as const : item.imageIssue } : item) }));
         void kickDramaQueue(task.projectId);
       },
       removeFinished: (projectId) => set((state) => ({
@@ -274,6 +283,7 @@ export const useDramaTaskQueue = create<DramaTaskQueueState>()(
         set((state) => ({
           items: limitHistory(state.items.map((task) => (task.id === id
             ? { ...task, status, error, imageIssue, receipt: receipt ?? task.receipt, canceling: false,
+                imageReceipt: status === 'unknown' || status === 'pending' ? task.imageReceipt : undefined,
                 finishedAt: ['done', 'failed', 'canceled'].includes(status) ? Date.now() : undefined }
             : task))),
         }));
@@ -302,6 +312,32 @@ export const useDramaTaskQueue = create<DramaTaskQueueState>()(
 
 async function executeTask(task: DramaTask): Promise<Receipt | undefined> {
   const isActive = () => taskIsActive(task.id, task.projectId);
+  const remember = (imageReceipt: DramaImageReceipt) => useDramaTaskQueue.setState(state => ({
+    items: state.items.map(item => item.id === task.id ? { ...item, imageReceipt } : item),
+  }));
+  // Recovery must not resolve a new model or re-read modified prompts and submit them.
+  if (task.imageReceipt) {
+    const { id, model, prompt } = task.imageReceipt;
+    const source = await waitForImage(id, canvasAiGateway.getGenerateImageJob, isActive, true);
+    if (!isActive()) return;
+    if (task.kind === 'sceneImage' && task.sceneId) {
+      await generateDramaStoryboardImage(task.projectId, task.sceneId, isActive, task.image, task.id, true,
+        undefined, { source, model, prompt });
+    } else if (task.kind === 'assetImage' && task.assetId) {
+      const image = await prepareAssetResult(source, model);
+      if (!isActive()) return;
+      applyDramaAssetImage(task.projectId, task.assetId, task.variantId, image, prompt, model);
+      // A manual retrieval only recovers the paid image. Continue remaining slots on automatic resume.
+      const remaining = (task.assetRemaining ?? task.asset?.count ?? 1) - 1;
+      if (task.asset && !task.imageIssue && remaining > 0) {
+        const next = { ...task, imageReceipt: undefined, assetRemaining: remaining };
+        useDramaTaskQueue.setState(state => ({ items: state.items.map(item => item.id === task.id
+          ? { ...item, imageReceipt: undefined, assetRemaining: remaining } : item) }));
+        return executeTask(next);
+      }
+    } else throw new Error(i18n.t('ai.imageCheckLater'));
+    return;
+  }
   if (task.kind === 'assetImage') {
     if (!task.assetId) throw new Error('missing asset id');
     if (task.asset) {
@@ -312,17 +348,17 @@ async function executeTask(task: DramaTask): Promise<Receipt | undefined> {
         if (index <= 1 || !isActive()) return;
         useDramaTaskQueue.setState(state => ({
           items: state.items.map(item => item.id === task.id
-            ? { ...item, assetRemaining: total - index + 1 } : item),
+            ? { ...item, imageReceipt: undefined, assetRemaining: total - index + 1 } : item),
         }));
-      }, isActive);
+      }, isActive, remember);
       return;
     }
-    await generateDramaAssetImage(task.projectId, task.assetId, task.variantId, isActive);
+    await generateDramaAssetImage(task.projectId, task.assetId, task.variantId, isActive, remember);
     return;
   }
   if (task.kind === 'sceneImage') {
     if (!task.sceneId) throw new Error('missing scene id');
-    await generateDramaStoryboardImage(task.projectId, task.sceneId, isActive, task.image, task.id, !!task.imageIssue);
+    await generateDramaStoryboardImage(task.projectId, task.sceneId, isActive, task.image, task.id, !!task.imageIssue, remember);
     return;
   }
   if (!task.sceneId) throw new Error('missing scene id');
@@ -359,7 +395,13 @@ async function runQueuedTask(projectId: string, task: DramaTask): Promise<void> 
   } catch (reason) {
     status = canceledTaskIds.has(task.id) ? 'canceled' : 'failed';
     error = reason instanceof Error ? reason.message : String(reason);
-    if (status === 'failed' && (reason instanceof ImageResultError || task.imageIssue || imageResultAvailable(task))) {
+    const remote = useDramaTaskQueue.getState().items.find(item => item.id === task.id)?.imageReceipt;
+    if (status === 'failed' && remote) {
+      if (!(reason instanceof ImageRejected)) {
+        status = 'unknown';
+        if (reason instanceof ImageResultError) error = i18n.t('dramaStudio.imageResult.save');
+      }
+    } else if (status === 'failed' && (reason instanceof ImageResultError || task.imageIssue || imageResultAvailable(task))) {
       status = 'unknown';
       imageIssue = reason instanceof ImageResultError ? reason.issue : 'save';
       error = task.kind === 'assetImage' ? i18n.t('dramaStudio.assetResultUnavailable') : i18n.t(`dramaStudio.imageResult.${imageIssue}`);
@@ -369,6 +411,12 @@ async function runQueuedTask(projectId: string, task: DramaTask): Promise<void> 
       if (task.kind === 'sceneImage') error = i18n.t('dramaStudio.imageUnconfirmed');
     }
   } finally {
+    if (status === 'unknown' && !projectIsOpen(projectId)
+      && useDramaTaskQueue.getState().items.some(item => item.id === task.id && item.imageReceipt)) {
+      status = 'pending';
+      imageIssue = task.imageIssue;
+      error = undefined;
+    }
     canceledTaskIds.delete(task.id);
     activeCount -= 1;
     useDramaTaskQueue.getState()._finish(task.id, status, error, receipt, imageIssue);

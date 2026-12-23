@@ -65,7 +65,14 @@ try {
     aspectRatioOptions: model.aspectRatios, selectedAspectRatio: { value: '21:9', label: '21:9' },
     triggerSize: 'sm', showProviderName: false, onExtraParamChange() {},
   }));
-  for (const id of Object.keys(cases)) assert.ok(models.some(model => model.id === id), id);
+  // Exercise the retired Grsai adapter directly without listing it for users.
+  for (const id of Object.keys(cases)) {
+    if (id.startsWith('grsai/') && !models.some(model => model.id === id)) {
+      const fixture = await load('canvas/models/media/grsai/image/' + id.slice(6) + '.ts');
+      models.push(fixture.imageModel);
+    }
+    assert.ok(models.some(model => model.id === id), id);
+  }
   for (const model of models) {
     const [options, fallback, variant] = cases[model.id] ?? [];
     if (!options || variant) {

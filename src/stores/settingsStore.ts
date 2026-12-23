@@ -81,6 +81,18 @@ export function resolveActiveImagePromptPresetOverrides(
 export type CustomApiMediaType = 'image' | 'text' | 'video' | 'audio';
 export type LastSelectedModelMediaType = CustomApiMediaType;
 export type LastSelectedModelIds = Partial<Record<LastSelectedModelMediaType, string>>;
+export interface GlobalMediaOutputDefaults {
+  imageAspectRatio: string;
+  imageResolution: string;
+  videoAspectRatio: string;
+  videoResolution: string;
+}
+export const DEFAULT_GLOBAL_MEDIA_OUTPUT_DEFAULTS: GlobalMediaOutputDefaults = {
+  imageAspectRatio: '16:9',
+  imageResolution: '2K',
+  videoAspectRatio: '16:9',
+  videoResolution: '720p',
+};
 export const PROVIDER_MODEL_ENABLED_KEY_PREFIX = 'model-enabled:';
 export type CustomVideoGenerationModeId =
   | 'text_to_video'
@@ -186,6 +198,7 @@ interface SettingsState {
   apiKeys: ProviderApiKeys;
   customApiProviders: CustomApiProvider[];
   lastSelectedModelIds: LastSelectedModelIds;
+  globalMediaOutputDefaults: GlobalMediaOutputDefaults;
   providerEnabled: Record<string, boolean>;
   grsaiNanoBananaProModel: string;
   hideProviderGuidePopover: boolean;
@@ -219,6 +232,7 @@ interface SettingsState {
   setProviderEnabled: (providerId: string, enabled: boolean) => void;
   setCustomApiProviders: (providers: CustomApiProvider[]) => void;
   setLastSelectedModelId: (mediaType: LastSelectedModelMediaType, modelId: string) => void;
+  setGlobalMediaOutputDefaults: (patch: Partial<GlobalMediaOutputDefaults>) => void;
   setGrsaiNanoBananaProModel: (model: string) => void;
   setHideProviderGuidePopover: (hide: boolean) => void;
   setDownloadPresetPaths: (paths: string[]) => void;
@@ -793,6 +807,7 @@ export const useSettingsStore = create<SettingsState>()(
       apiKeys: {},
       customApiProviders: [],
       lastSelectedModelIds: {},
+      globalMediaOutputDefaults: DEFAULT_GLOBAL_MEDIA_OUTPUT_DEFAULTS,
       providerEnabled: {},
       grsaiNanoBananaProModel: DEFAULT_GRSAI_NANO_BANANA_PRO_MODEL,
       hideProviderGuidePopover: false,
@@ -874,6 +889,14 @@ export const useSettingsStore = create<SettingsState>()(
             [mediaType]: modelId,
           },
         })),
+      setGlobalMediaOutputDefaults: (patch) =>
+        set((state) => ({
+          globalMediaOutputDefaults: {
+            ...DEFAULT_GLOBAL_MEDIA_OUTPUT_DEFAULTS,
+            ...state.globalMediaOutputDefaults,
+            ...patch,
+          },
+        })),
       setGrsaiNanoBananaProModel: (model) =>
         set({
           grsaiNanoBananaProModel: normalizeGrsaiNanoBananaProModel(model),
@@ -941,7 +964,7 @@ export const useSettingsStore = create<SettingsState>()(
     },
     {
       name: 'settings-storage',
-      version: 15,
+      version: 16,
       onRehydrateStorage: () => {
         return (_state, error) => {
           if (error) {
@@ -967,6 +990,7 @@ export const useSettingsStore = create<SettingsState>()(
           enableUpdateDialog?: boolean;
           customApiProviders?: (CustomApiProvider & { huayiKeyOwner?: string })[];
           lastSelectedModelIds?: LastSelectedModelIds;
+          globalMediaOutputDefaults?: Partial<GlobalMediaOutputDefaults>;
           providerEnabled?: Record<string, boolean>;
           enableStoryboardGenGridPreviewShortcut?: boolean;
           showStoryboardGenAdvancedRatioControls?: boolean;
@@ -1027,6 +1051,7 @@ export const useSettingsStore = create<SettingsState>()(
             apiKeys: migratedApiKeys,
             customApiProviders,
             lastSelectedModelIds: state.lastSelectedModelIds ?? {},
+            globalMediaOutputDefaults: { ...DEFAULT_GLOBAL_MEDIA_OUTPUT_DEFAULTS, ...state.globalMediaOutputDefaults },
             providerEnabled: state.providerEnabled ?? {},
             ignoreAtTagWhenCopyingAndGenerating,
             grsaiNanoBananaProModel: normalizeGrsaiNanoBananaProModel(
@@ -1068,6 +1093,7 @@ export const useSettingsStore = create<SettingsState>()(
           apiKeys: { ...(state.apiKey ? { ppio: normalizeApiKey(state.apiKey) } : {}), ...customProviderKeys },
           customApiProviders,
           lastSelectedModelIds: state.lastSelectedModelIds ?? {},
+          globalMediaOutputDefaults: { ...DEFAULT_GLOBAL_MEDIA_OUTPUT_DEFAULTS, ...state.globalMediaOutputDefaults },
           providerEnabled: state.providerEnabled ?? {},
           ignoreAtTagWhenCopyingAndGenerating,
           grsaiNanoBananaProModel: normalizeGrsaiNanoBananaProModel(

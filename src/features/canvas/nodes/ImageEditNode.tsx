@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, useViewport, type NodeProps } from '@xyflow/react';
 import { ArrowUp, Camera, ChevronDown, Expand, Fullscreen, Grid3X3, Image as ImageIcon, LayoutGrid, Minimize2, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { RetrieveImageButton } from './RetrieveImageButton';
 import { normalizeImageQuality, resetImageSelection } from '../models/imageQuality';
 import { isTauri } from '@tauri-apps/api/core';
 
@@ -931,6 +932,7 @@ export const ImageEditNode = memo(({ id, data, selected, width, height }: ImageE
   const shouldAppendDramaStyleAtRequest = shouldAppendDramaWorkflowStyle(data);
   const imagePromptPresetOverrides = useImagePresetOverrides();
   const setLastSelectedModelId = useSettingsStore((state) => state.setLastSelectedModelId);
+  const setGlobalMediaOutputDefaults = useSettingsStore((state) => state.setGlobalMediaOutputDefaults);
 
   const incomingImageAssetItems = useMemo(
     () => {
@@ -3062,10 +3064,12 @@ export const ImageEditNode = memo(({ id, data, selected, width, height }: ImageE
           }}
           onResolutionChange={(resolution) => {
             updateNodeData(id, { size: resolution as ImageSize });
+            setGlobalMediaOutputDefaults({ imageResolution: resolution });
           }
           }
           onAspectRatioChange={(aspectRatio) => {
             updateNodeData(id, { requestAspectRatio: aspectRatio });
+            if (aspectRatio !== AUTO_REQUEST_ASPECT_RATIO) setGlobalMediaOutputDefaults({ imageAspectRatio: aspectRatio });
           }
           }
           extraParams={data.extraParams}
@@ -3187,6 +3191,7 @@ export const ImageEditNode = memo(({ id, data, selected, width, height }: ImageE
           </div>
         ) : null}
 
+        <RetrieveImageButton id={id} data={data} />
         {modelPrice.show && modelPrice.label ? <NodePriceBadge label={modelPrice.label} title={modelPrice.title} /> : null}
         <UiButton
           onClick={(event) => {

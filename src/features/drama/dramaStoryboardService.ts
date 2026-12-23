@@ -16,7 +16,7 @@ import { jikReferencePrompt } from '@/features/canvas/models/media/jik/videoRefe
 import { stringifySegments } from '@/features/canvas/nodes/scriptNodeUtils';
 import { getProviderApiKey, useSettingsStore } from '@/stores/settingsStore';
 import { dramaAssetId, getDramaWorkflowNodes, updateDramaNodes } from './dramaEditorService';
-import { currentDrama, requestDramaImageSource } from './dramaAssetService';
+import { currentDrama, requestDramaImageSource, type DramaImageReceipt } from './dramaAssetService';
 import { forgetImageResult, prepareShotResult } from './dramaImageResult';
 import { sceneImageSettings, type SceneImageSettings } from './dramaSceneImageSettings';
 import type { DramaPickedImage } from './dramaImagePicker';
@@ -129,7 +129,8 @@ export function dramaShotImageInput(shot: StoryboardPromptSceneItem, assets: Sub
   return { references, prompt };
 }
 
-async function requestShotImage(projectId: string, sceneId: string, isActive: () => boolean, queued?: SceneImageSettings) {
+async function requestShotImage(projectId: string, sceneId: string, isActive: () => boolean, queued?: SceneImageSettings,
+  remember?: (receipt: DramaImageReceipt) => void) {
   const { workflow, storyboard, assets } = currentDrama(projectId);
   const scene = storyboard?.data.scenes.find((item) => item.id === sceneId);
   if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
@@ -137,13 +138,14 @@ async function requestShotImage(projectId: string, sceneId: string, isActive: ()
   const { references, prompt } = dramaShotImageInput(scene, assets?.data.assetsList || []);
   const settings = queued ?? sceneImageSettings(scene, workflow);
   if (!settings.model) throw new Error(i18n.t('dramaStudio.chooseImageModel'));
-  return requestDramaImageSource(projectId, prompt, references, undefined, {}, settings, isActive);
+  return requestDramaImageSource(projectId, prompt, references, undefined, {}, settings, isActive, remember);
 }
 
 export async function generateDramaStoryboardImage(projectId: string, sceneId: string, isActive: () => boolean,
-  queued?: SceneImageSettings, taskId?: string, retrieveOnly = false) {
+  queued?: SceneImageSettings, taskId?: string, retrieveOnly = false, remember?: (receipt: DramaImageReceipt) => void,
+  recovered?: { source: string; prompt: string; model: string }) {
   const target = { projectId, sceneId, id: taskId ?? crypto.randomUUID() };
-  const source = retrieveOnly ? undefined : await requestShotImage(projectId, sceneId, isActive, queued);
+  const source = recovered ?? (retrieveOnly ? undefined : await requestShotImage(projectId, sceneId, isActive, queued, remember));
   const result = await prepareShotResult(target, source).finally(() => {
     if (!taskId) forgetImageResult(target.id);
   });

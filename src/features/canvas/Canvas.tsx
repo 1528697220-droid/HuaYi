@@ -71,6 +71,7 @@ import { listCanvasAssets, revealManagedMediaInFolder, saveCanvasAsset, updateCa
 import { confirmMediaRemoval, removeLibraryAsset } from './application/removeLibraryAsset';
 import { finishImageGeneration } from './application/imageGenerationState';
 import { pollUniqueJobs, restoreSubmissionNodes } from './application/generationSubmission';
+import { isHuayiImageJob } from './infrastructure/huayiImageJobs';
 import { collectCanvasMedia } from './application/canvasMedia';
 import { LocateFixed } from 'lucide-react';
 import { isUncertainJob } from './application/generationOutcome';
@@ -2566,12 +2567,14 @@ export function Canvas() {
             if (statuses.some(isUncertainJob)) {
               updateNodeData(pendingNode.id, {
                 generationUnconfirmed: true,
-                generationUnconfirmedJobIds: effectiveJobIds.filter((_, index) => isUncertainJob(statuses[index])),
+                generationUnconfirmedJobIds: effectiveJobIds.filter((id, index) => isUncertainJob(statuses[index])
+                  || (isHuayiImageJob(id) && statuses[index]?.status === 'succeeded')),
               }, { recordHistory: false });
               if (status?.status !== 'succeeded' || !status.result?.trim()) {
                 updateNodeData(pendingNode.id, {
                   isGenerating: false, generationJobId: null, generationJobIds: [],
-                  generationError: status?.error?.startsWith('视频查询待核实') ? status.error : t('ai.unknownSubmission'),
+                  generationError: (status?.uncertain || status?.error?.startsWith('视频查询待核实')) && status.error
+                    ? status.error : t('ai.unknownSubmission'),
                   generationErrorDetails: null,
                 }, { recordHistory: false });
                 persistCanvasSnapshot({ immediate: true });
@@ -2779,6 +2782,8 @@ export function Canvas() {
                 if (!mainPreparedItem) {
                   const errorPatch = {
                     ...finishImageGeneration(),
+                    ...(effectiveJobIds.every(isHuayiImageJob)
+                      ? { generationUnconfirmed: true, generationUnconfirmedJobIds: effectiveJobIds } : {}),
                     generationError: t('ai.missingImageResult'),
                   };
                   updateNodeData(pendingNode.id, errorPatch, { recordHistory: false });

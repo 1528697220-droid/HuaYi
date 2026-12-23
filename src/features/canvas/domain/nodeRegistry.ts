@@ -1,5 +1,4 @@
 import {
-  AUTO_REQUEST_ASPECT_RATIO,
   CANVAS_NODE_TYPES,
   DEFAULT_ASPECT_RATIO,
   type ImageSize,
@@ -29,6 +28,7 @@ import {
   DEFAULT_TEXT_MODEL_ID,
   DEFAULT_VIDEO_MODEL_ID,
   listAudioModels, listImageModels, listTextModels, listVideoModels,
+  getImageModel, getVideoModel, resolveImageModelResolution, resolveVideoModelResolutions,
 } from '../models';
 import { useSettingsStore, type LastSelectedModelMediaType } from '@/stores/settingsStore';
 
@@ -40,6 +40,32 @@ function getLastSelectedModelId(mediaType: LastSelectedModelMediaType, fallback:
     [mediaType](customApiProviders, providerEnabled);
   return models.find(model => model.id === lastSelectedModelIds?.[mediaType])?.id
     ?? models.find(model => model.id === fallback)?.id ?? models[0]?.id ?? fallback;
+}
+
+function getDefaultImageOutputSettings(modelId: string) {
+  const settings = useSettingsStore.getState();
+  const model = getImageModel(modelId, settings.customApiProviders, settings.providerEnabled);
+  const defaults = settings.globalMediaOutputDefaults;
+  const aspectRatio = model.aspectRatios.some((item) => item.value === defaults?.imageAspectRatio)
+    ? defaults.imageAspectRatio
+    : model.aspectRatios.find((item) => item.value === '16:9')?.value ?? model.defaultAspectRatio;
+  const resolution = resolveImageModelResolution(model, defaults?.imageResolution, model.defaultExtraParams).value;
+  return { aspectRatio, resolution };
+}
+
+function getDefaultVideoOutputSettings(modelId: string) {
+  const settings = useSettingsStore.getState();
+  const model = getVideoModel(modelId, settings.customApiProviders, settings.providerEnabled);
+  const defaults = settings.globalMediaOutputDefaults;
+  const aspectRatio = model.aspectRatios.some((item) => item.value === defaults?.videoAspectRatio)
+    ? defaults.videoAspectRatio
+    : model.aspectRatios.find((item) => item.value === '16:9')?.value ?? model.defaultAspectRatio;
+  const resolutions = resolveVideoModelResolutions(model, { extraParams: model.defaultExtraParams });
+  const resolution = resolutions.find((item) => item.value === defaults?.videoResolution)?.value
+    ?? resolutions.find((item) => item.value === model.defaultResolution)?.value
+    ?? resolutions[0]?.value
+    ?? model.defaultResolution;
+  return { aspectRatio, resolution };
 }
 
 export interface CanvasNodeCapabilities {
@@ -119,22 +145,26 @@ const imageEditNodeDefinition: CanvasNodeDefinition<ImageEditNodeData> = {
       fromTarget: false,
     },
   },
-  createDefaultData: () => ({
+  createDefaultData: () => {
+    const model = getLastSelectedModelId('image', DEFAULT_IMAGE_MODEL_ID);
+    const output = getDefaultImageOutputSettings(model);
+    return ({
     displayName: DEFAULT_NODE_DISPLAY_NAME[CANVAS_NODE_TYPES.imageEdit],
     imageCardType: 'roleImage',
     imageUrl: null,
     previewImageUrl: null,
-    aspectRatio: '16:9',
+    aspectRatio: output.aspectRatio,
     isSizeManuallyAdjusted: false,
-    requestAspectRatio: '16:9',
+    requestAspectRatio: output.aspectRatio,
     prompt: '',
-    model: getLastSelectedModelId('image', DEFAULT_IMAGE_MODEL_ID),
-    size: '2K' as ImageSize,
+    model,
+    size: output.resolution as ImageSize,
     extraParams: {},
     isGenerating: false,
     generationStartedAt: null,
     generationDurationMs: 60000,
-  }),
+    });
+  },
 };
 
 const exportImageNodeDefinition: CanvasNodeDefinition<ExportImageNodeData> = {
@@ -293,15 +323,18 @@ const storyboardGenNodeDefinition: CanvasNodeDefinition<StoryboardGenNodeData> =
       fromTarget: false,
     },
   },
-  createDefaultData: () => ({
+  createDefaultData: () => {
+    const model = getLastSelectedModelId('image', DEFAULT_IMAGE_MODEL_ID);
+    const output = getDefaultImageOutputSettings(model);
+    return ({
     displayName: DEFAULT_NODE_DISPLAY_NAME[CANVAS_NODE_TYPES.storyboardGen],
     gridRows: 2,
     gridCols: 2,
     frames: [],
     ratioControlMode: 'cell',
-    model: getLastSelectedModelId('image', DEFAULT_IMAGE_MODEL_ID),
-    size: '2K' as ImageSize,
-    requestAspectRatio: AUTO_REQUEST_ASPECT_RATIO,
+    model,
+    size: output.resolution as ImageSize,
+    requestAspectRatio: output.aspectRatio,
     extraParams: {},
     imageUrl: null,
     previewImageUrl: null,
@@ -309,7 +342,8 @@ const storyboardGenNodeDefinition: CanvasNodeDefinition<StoryboardGenNodeData> =
     isGenerating: false,
     generationStartedAt: null,
     generationDurationMs: 60000,
-  }),
+    });
+  },
 };
 
 const textGenNodeDefinition: CanvasNodeDefinition<TextGenNodeData> = {
@@ -360,21 +394,25 @@ const videoGenNodeDefinition: CanvasNodeDefinition<VideoGenNodeData> = {
       fromTarget: false,
     },
   },
-  createDefaultData: () => ({
+  createDefaultData: () => {
+    const model = getLastSelectedModelId('video', DEFAULT_VIDEO_MODEL_ID);
+    const output = getDefaultVideoOutputSettings(model);
+    return ({
     displayName: DEFAULT_NODE_DISPLAY_NAME[CANVAS_NODE_TYPES.videoGen],
     imageUrl: null,
     previewImageUrl: null,
     aspectRatio: DEFAULT_ASPECT_RATIO,
     isSizeManuallyAdjusted: false,
-    requestAspectRatio: AUTO_REQUEST_ASPECT_RATIO,
+    requestAspectRatio: output.aspectRatio,
     prompt: '',
-    model: getLastSelectedModelId('video', DEFAULT_VIDEO_MODEL_ID),
-    size: '720p',
+    model,
+    size: output.resolution,
     extraParams: {},
     isGenerating: false,
     generationStartedAt: null,
     generationDurationMs: 120000,
-  }),
+    });
+  },
 };
 
 const audioGenNodeDefinition: CanvasNodeDefinition<AudioGenNodeData> = {

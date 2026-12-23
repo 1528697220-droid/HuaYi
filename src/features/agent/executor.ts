@@ -14,6 +14,7 @@ import { useCanvasStore } from '@/stores/canvasStore';
 import { useProjectStore } from '@/stores/projectStore';
 import i18n from '@/i18n';
 import { isActiveAgentScope } from './agentScope';
+import { useSettingsStore } from '@/stores/settingsStore';
 import type {
   AgentPlan,
   AgentAttachment,
@@ -41,6 +42,7 @@ function buildNodeData(
   mediaModelSelections: AgentMediaModelSelections = {}
 ): Record<string, unknown> {
   const args = step.args;
+  const outputDefaults = useSettingsStore.getState().globalMediaOutputDefaults;
   const prompt = stringValue(args.prompt) ?? step.description;
   const displayName = stringValue(args.displayName) ?? step.title;
   const data: Record<string, unknown> = { displayName, prompt };
@@ -48,14 +50,14 @@ function buildNodeData(
   if (step.tool === 'create_upload_node') {
     delete data.prompt;
   } else if (step.tool === 'create_image_node') {
-    data.requestAspectRatio = stringValue(args.aspectRatio) ?? stringValue(args.requestAspectRatio) ?? '1:1';
+    data.requestAspectRatio = stringValue(args.aspectRatio) ?? stringValue(args.requestAspectRatio) ?? outputDefaults.imageAspectRatio;
     data.aspectRatio = data.requestAspectRatio;
-    data.size = stringValue(args.size) ?? '2K';
+    data.size = stringValue(args.size) ?? outputDefaults.imageResolution;
     data.model = mediaModelSelections.image ?? stringValue(args.model);
   } else if (step.tool === 'create_video_node') {
-    data.requestAspectRatio = stringValue(args.aspectRatio) ?? stringValue(args.requestAspectRatio) ?? 'auto';
+    data.requestAspectRatio = stringValue(args.aspectRatio) ?? stringValue(args.requestAspectRatio) ?? outputDefaults.videoAspectRatio;
     data.aspectRatio = data.requestAspectRatio === 'auto' ? '16:9' : data.requestAspectRatio;
-    data.size = stringValue(args.size) ?? '720p';
+    data.size = stringValue(args.size) ?? outputDefaults.videoResolution;
     data.durationSeconds = numericValue(args.durationSeconds, 5);
     data.model = mediaModelSelections.video ?? stringValue(args.model);
   } else if (step.tool === 'create_audio_node') {
@@ -88,16 +90,16 @@ function buildNodeData(
   } else if (step.tool === 'create_storyboard_node') {
     data.gridRows = Math.max(1, Math.round(numericValue(args.gridRows, 2)));
     data.gridCols = Math.max(1, Math.round(numericValue(args.gridCols, 2)));
-    data.requestAspectRatio = stringValue(args.aspectRatio) ?? 'auto';
-    data.aspectRatio = data.requestAspectRatio === 'auto' ? '1:1' : data.requestAspectRatio;
-    data.size = stringValue(args.size) ?? '2K';
+    data.requestAspectRatio = stringValue(args.aspectRatio) ?? outputDefaults.imageAspectRatio;
+    data.aspectRatio = data.requestAspectRatio === 'auto' ? outputDefaults.imageAspectRatio : data.requestAspectRatio;
+    data.size = stringValue(args.size) ?? outputDefaults.imageResolution;
     data.model = mediaModelSelections.image ?? stringValue(args.model);
   } else if (step.tool === 'create_storyboard_gen_node') {
     data.gridRows = Math.max(1, Math.round(numericValue(args.gridRows, 2)));
     data.gridCols = Math.max(1, Math.round(numericValue(args.gridCols, 2)));
-    data.requestAspectRatio = stringValue(args.aspectRatio) ?? 'auto';
-    data.aspectRatio = data.requestAspectRatio === 'auto' ? '1:1' : data.requestAspectRatio;
-    data.size = stringValue(args.size) ?? '2K';
+    data.requestAspectRatio = stringValue(args.aspectRatio) ?? outputDefaults.imageAspectRatio;
+    data.aspectRatio = data.requestAspectRatio === 'auto' ? outputDefaults.imageAspectRatio : data.requestAspectRatio;
+    data.size = stringValue(args.size) ?? outputDefaults.imageResolution;
     data.model = mediaModelSelections.image ?? stringValue(args.model);
   } else if (step.tool === 'create_text_annotation_node') {
     data.content = stringValue(args.content) ?? prompt;

@@ -6,6 +6,8 @@ export interface HuayiModelSnapshot {
   online?: boolean;
   provider: string;
   raw?: string;
+  /** 网站后台设置的对外显示名称；未设置时沿用模型 ID/基础名。 */
+  displayName?: string;
   unit?: string;
   price?: number;
   min?: number;

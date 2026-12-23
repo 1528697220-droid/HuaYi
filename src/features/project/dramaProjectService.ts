@@ -3,7 +3,7 @@ import i18n from '@/i18n';
 import { canvasNodeFactory } from '@/features/canvas/application/canvasServices';
 import { CANVAS_NODE_TYPES } from '@/features/canvas/domain/canvasNodes';
 import { normalizeDramaStylePrompt } from '@/features/canvas/application/workflowStyle';
-import { findAvailableMediaModel, listImageModels } from '@/features/canvas/models';
+import { findAvailableMediaModel, listImageModels, resolveImageModelResolution } from '@/features/canvas/models';
 import {
   DEFAULT_PROP_EXTRACT_RULE,
   DEFAULT_ROLE_EXTRACT_RULE,
@@ -31,6 +31,12 @@ export function createBlankDramaProject(options: { title?: string; model?: strin
   const presetOverrides = resolveActiveImagePromptPresetOverrides(settings.imagePromptPresetOverrides);
   const imageModels = listImageModels(settings.customApiProviders, settings.providerEnabled);
   const imageModel = findAvailableMediaModel(imageModels, settings.lastSelectedModelIds.image) || imageModels[0];
+  const imageRatio = imageModel?.aspectRatios.some((item) => item.value === settings.globalMediaOutputDefaults.imageAspectRatio)
+    ? settings.globalMediaOutputDefaults.imageAspectRatio
+    : imageModel?.aspectRatios.find((item) => item.value === '16:9')?.value || imageModel?.defaultAspectRatio || '16:9';
+  const imageResolution = imageModel
+    ? resolveImageModelResolution(imageModel, settings.globalMediaOutputDefaults.imageResolution, imageModel.defaultExtraParams).value
+    : settings.globalMediaOutputDefaults.imageResolution;
   const title = options.title?.trim() || i18n.t('dramaWorkbench.preview.untitled');
   const model = options.model || settings.lastSelectedModelIds.text || '';
   const episodes = canvasNodeFactory.createNode(CANVAS_NODE_TYPES.scriptSegment, { x: 600, y: 0 }, {
@@ -53,7 +59,7 @@ export function createBlankDramaProject(options: { title?: string; model?: strin
     dramaWorkflow: {
       // 空白项目直接停在第一步「剧本」，剧本可以粘贴或从「导入剧本」进来
       version: 1, step: 'script', stylePrompt: normalizeDramaStylePrompt(settings.globalImageStyle),
-      imageModel: imageModel?.id || '', size: imageModel?.defaultResolution || '1K', aspectRatio: imageModel?.defaultAspectRatio || '16:9',
+      imageModel: imageModel?.id || '', size: imageResolution, aspectRatio: imageRatio,
       instructions: getDramaAssetTemplate(true),
       nodeIds: { episodes: episodes.id, assets: subjects.id, storyboard: storyboard.id },
     },
@@ -77,6 +83,12 @@ export async function createDramaProject(draft: DramaScriptDraft, onProgress?: (
   const presetOverrides = resolveActiveImagePromptPresetOverrides(settings.imagePromptPresetOverrides);
   const imageModels = listImageModels(settings.customApiProviders, settings.providerEnabled);
   const imageModel = findAvailableMediaModel(imageModels, settings.lastSelectedModelIds.image) || imageModels[0];
+  const imageRatio = imageModel?.aspectRatios.some((item) => item.value === settings.globalMediaOutputDefaults.imageAspectRatio)
+    ? settings.globalMediaOutputDefaults.imageAspectRatio
+    : imageModel?.aspectRatios.find((item) => item.value === '16:9')?.value || imageModel?.defaultAspectRatio || '16:9';
+  const imageResolution = imageModel
+    ? resolveImageModelResolution(imageModel, settings.globalMediaOutputDefaults.imageResolution, imageModel.defaultExtraParams).value
+    : settings.globalMediaOutputDefaults.imageResolution;
   const title = draft.title.trim() || i18n.t('dramaWorkbench.preview.untitled');
   // 分集节点的 scriptText 只放正片（各集正文），设定段落单独留一份给素材提取用
   const scriptBody = segments.map((episode) => episode.text.trim()).filter(Boolean).join('\n\n');
@@ -103,7 +115,7 @@ export async function createDramaProject(draft: DramaScriptDraft, onProgress?: (
     content: JSON.stringify({ title, scriptText: draft.text }),
     dramaWorkflow: {
       version: 1, step: 'assets', stylePrompt: normalizeDramaStylePrompt(settings.globalImageStyle),
-      imageModel: imageModel?.id || '', size: imageModel?.defaultResolution || '1K', aspectRatio: imageModel?.defaultAspectRatio || '16:9',
+      imageModel: imageModel?.id || '', size: imageResolution, aspectRatio: imageRatio,
       analyzedAt: new Date().toISOString(), instructions: draft.instructions,
       setupScript: setup || undefined,
       scriptEpisodes: segments.map(({ id, title, text }) => ({ id, title, text })),

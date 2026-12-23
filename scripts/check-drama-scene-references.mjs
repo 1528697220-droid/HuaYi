@@ -53,6 +53,21 @@ try {
     }
   }
   assert.deepEqual(shot.referenceAssetIds, ['a', 'b', 'house', room]);
+  const framed = { ...shot, imageUrl: 'frame.png' };
+  const disabled = JSON.parse(JSON.stringify({ ...framed, useShotImageForVideo: false }));
+  for (const selectedMode of [mode, 'image_to_video', 'first_last_frame', 'image_reference']) {
+    const input = value => dramaVideoInput(value, assets, selectedMode, true, '', 'custom-huayi');
+    assert.deepEqual(input(framed).references, ['frame.png', ...images]);
+    assert.deepEqual(input(disabled).references, images);
+    assert.deepEqual(input(disabled).imageNames, ['顾昭', '顾老太太', '福安堂内室']);
+    assert.deepEqual(input(disabled).referenceAudios, ['a.wav', 'b.wav']);
+    assert.deepEqual(input({ ...disabled, useShotImageForVideo: true }).references, ['frame.png', ...images]);
+  }
+  assert.deepEqual(dramaVideoInput(framed, assets, 'text_to_video', true, '').references, []);
+  assert.deepEqual(dramaVideoInput(disabled, [], 'image_to_video', false, '').references, []);
+  assert.deepEqual(dramaShotImageInput(disabled, assets).references, images);
+  assert.equal(disabled.imageUrl, 'frame.png');
+  console.log('PASS per-shot video image toggle, legacy default, text mode, preserved subjects and audio');
   const toggle = (s, id, checked) => ({ ...s, ...subjects.toggle(s, id, checked) });
   const both = JSON.parse(JSON.stringify(toggle(shot, 'house', true)));
   assert.deepEqual(dramaShotImageInput(both, assets).references, ['a.png', 'b.png', 'outside.png', 'inside.png']);
@@ -104,6 +119,18 @@ try {
   assert.deepEqual(calls.map(call => call.referenceImages), [images, images]);
   assert.deepEqual(calls[1].referenceAudios, ['a.wav', 'b.wav']);
   for (const call of calls) assert.doesNotMatch(call.prompt, /@定国公府/);
+  const updateShot = value => useProjectStore.setState(state => ({
+    currentProject: { ...state.currentProject, nodes: state.currentProject.nodes.map(node =>
+      node.id === 'shots' ? { ...node, data: { scenes: [value] } } : node) },
+  }));
+  const submit = () => submitDramaSceneVideo('p', 's', 'custom-huayi/test-video', mode, '720p', '9:16', 7, () => true);
+  updateShot(framed);
+  await assert.rejects(submit());
+  assert.equal(calls.length, 2, 'four images exceed the three-image model limit');
+  updateShot(disabled);
+  await assert.rejects(submit(), /Offline capture/);
+  assert.deepEqual(calls[2].referenceImages, images);
+  assert.deepEqual(calls[2].referenceAudios, ['a.wav', 'b.wav']);
   console.log('PASS offline Huayi image and video requests');
 } finally {
   await server.close();

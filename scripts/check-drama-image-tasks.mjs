@@ -15,6 +15,10 @@ globalThis.Image = class {
   set src(value) { queueMicrotask(() => value.startsWith('data:text/html') ? this.onerror() : this.onload()); }
 };
 const server = await createServer({
+  // JIK is no longer listed. Load its legacy fixtures only in this isolated regression suite.
+  plugins: [{ name: 'legacy-jik-fixtures', enforce: 'pre', transform(code, id) {
+    if (id.endsWith('/canvas/models/registry.ts')) return code.replace(/^  'jik',\r?$/m, '');
+  } }],
   configFile: false, envFile: false, resolve: { alias: { '@': path.resolve('src') } },
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true, include: [] }, esbuild: { jsx: 'automatic' },
@@ -127,7 +131,7 @@ try {
     ? { ...node, data: { scenes: [shot, other] } } : node));
   patchDramaWorkflow('p', { storyboardImageModel: 'jik/image-2.6', storyboardImageSize: '4K',
     storyboardImageAspectRatio: '9:16', storyboardImageOptions: { quality: 'high' } });
-  patchScene('p', 's', { imageModelOverride: 'jik/image-seedream55' });
+  patchScene('p', 's', { imageModelOverride: 'jik/image-seedream55', imageOptionsOverride: {} });
   const restored = JSON.parse(JSON.stringify(scenes()));
   assert.equal(restored[0].imageModelOverride, 'jik/image-seedream55');
   assert.deepEqual(restored[1], other);
@@ -145,6 +149,14 @@ try {
   for (const lang of ['zh', 'en']) {
     await i18n.changeLanguage(lang);
     const view = render(restored, top.storyboardImageModel);
+    const label = i18n.t('dramaStudio.useShotImageForVideo');
+    assert.ok(!view.includes(label));
+    for (const value of [undefined, false, true]) {
+      const withImage = render([{ ...shot, imageUrl: image, useShotImageForVideo: value }], top.storyboardImageModel);
+      const checkbox = withImage.split('<label').find(part => part.split('</label>')[0].includes(label));
+      assert.ok(checkbox);
+      assert.equal(checkbox.split('</label>')[0].includes('checked=""'), value !== false);
+    }
     assert.match(view, /GPT Image 2\.6.*Seedream 5\.5.*GPT Image 2\.6/s);
     const buttons = render(restored, 'disabled/model').match(/<button[^>]*drama-generate-btn[^>]*>.*?<\/button>/gs)
       .filter(button => button.includes(i18n.t('dramaStudio.generateStoryboardImage')));

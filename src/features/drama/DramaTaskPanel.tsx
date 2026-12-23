@@ -74,6 +74,10 @@ export function DramaTaskPanel({ projectId }: { projectId: string }) {
     {open && <div className="ui-scrollbar max-h-40 space-y-1 overflow-y-auto px-4 py-2">
       {tasks.map((task) => <div key={task.id} className="flex items-start gap-2 rounded-lg px-1.5 py-1 text-[11px] leading-4">
         <StatusIcon task={task} />
+        {task.status === 'unknown' && task.imageReceipt && <button type="button" className="text-accent"
+          title={t('dramaStudio.imageResult.retrieveHint')} onClick={() => useDramaTaskQueue.getState().retrieveImage(task.id)}>
+          {t('dramaStudio.imageResult.retrieve')}
+        </button>}
         <span className={`min-w-0 flex-1 break-words ${task.status === 'canceled' ? 'text-text-muted line-through' : ''}`} title={task.error ? humanizeDramaError(task.error) : task.label}>
           {task.label}
           {task.status !== 'pending' && <span className="ml-1 text-[10px] text-text-muted">

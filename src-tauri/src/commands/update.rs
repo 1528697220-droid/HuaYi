@@ -1,198 +1,76 @@
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 
-use reqwest::{header, redirect, Client, StatusCode};
+use reqwest::{header, Client};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 const DEFAULT_UPDATE_MANIFEST_URL: &str = "https://huayi-canvas.top/updates/latest.json";
-const GITHUB_RELEASES_LATEST_API: &str =
-    "https://api.github.com/repos/henjicc/Storyboard-Copilot/releases/latest";
-const GITHUB_RELEASES_LATEST_REDIRECT: &str =
-    "https://github.com/henjicc/Storyboard-Copilot/releases/latest";
+const DOWNLOAD_ROOT: &str = "https://github.com/1528697220-droid/HuaYi/releases/download";
+const PLATFORM: &str = std::env::consts::OS;
 
-#[derive(Debug, Deserialize)]
-struct GithubLatestReleaseResponse {
-    tag_name: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateManifest {
-    pub version: String,
-    pub notes: Option<String>,
-    pub pub_date: Option<String>,
-    pub url: String,
-    pub force: Option<bool>,
+    version: String,
+    notes: Option<String>,
+    pub_date: Option<String>,
+    url: String,
+    size: Option<u64>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadedInstaller {
-    pub path: String,
-    pub file_name: String,
-}
-
-fn normalize_version(value: &str) -> String {
-    value.trim().trim_start_matches(['v', 'V']).to_string()
-}
-
-fn extract_tag_from_location(location: &str) -> Option<String> {
-    let raw_tag = location
-        .rsplit("/tag/")
-        .next()
-        .or_else(|| location.rsplit("/releases/tag/").next())?;
-    let normalized = normalize_version(raw_tag);
-    if normalized.is_empty() {
-        None
-    } else {
-        Some(normalized)
-    }
-}
-
-fn build_http_client(follow_redirect: bool) -> Result<Client, String> {
-    let redirect_policy = if follow_redirect {
-        redirect::Policy::limited(5)
-    } else {
-        redirect::Policy::none()
+fn installer_name(platform: &str, url: &str, version: &str) -> Result<String, String> {
+    let suffix = match platform {
+        "macos" => "universal.dmg",
+        "windows" => "x64-setup.exe",
+        _ => return Err("Unsupported update platform".into()),
     };
-
-    Client::builder()
-        .redirect(redirect_policy)
-        .http1_only()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|error| format!("failed to build http client: {error}"))
-}
-
-fn sanitize_file_name(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| match ch {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '-' | '_' => ch,
-            _ => '_',
-        })
-        .collect()
-}
-
-fn installer_file_name_from_url(url: &str, version: &str) -> String {
-    let candidate = url
-        .split('?')
-        .next()
-        .unwrap_or(url)
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .trim();
-
-    let file_name = if candidate.to_ascii_lowercase().ends_with(".exe") {
-        sanitize_file_name(candidate)
-    } else {
-        format!("HuaYi_{version}_x64-setup.exe")
-    };
-
-    if file_name.is_empty() {
-        format!("HuaYi_{version}_x64-setup.exe")
-    } else {
-        file_name
-    }
-}
-
-async fn fetch_latest_release_tag() -> Result<String, String> {
-    let api_client = build_http_client(true)?;
-    let api_response = api_client
-        .get(GITHUB_RELEASES_LATEST_API)
-        .header(header::ACCEPT, "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header(header::USER_AGENT, "HuaYi-Updater")
-        .send()
-        .await
-        .map_err(|error| format!("github api request failed: {error}"))?;
-
-    if api_response.status().is_success() {
-        let payload = api_response
-            .json::<GithubLatestReleaseResponse>()
-            .await
-            .map_err(|error| format!("failed to decode github api response: {error}"))?;
-        let tag = normalize_version(payload.tag_name.as_deref().unwrap_or_default());
-        if !tag.is_empty() {
-            return Ok(tag);
-        }
-    }
-
-    let redirect_client = build_http_client(false)?;
-    let redirect_response = redirect_client
-        .get(GITHUB_RELEASES_LATEST_REDIRECT)
-        .header(header::USER_AGENT, "HuaYi-Updater")
-        .send()
-        .await
-        .map_err(|error| format!("github releases redirect request failed: {error}"))?;
-
-    if redirect_response.status() != StatusCode::FOUND
-        && redirect_response.status() != StatusCode::MOVED_PERMANENTLY
-        && !redirect_response.status().is_redirection()
+    if version.split('.').count() != 3
+        || !version
+            .split('.')
+            .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(format!(
-            "failed to resolve latest release: status {}",
-            redirect_response.status()
-        ));
+        return Err("Invalid update version".into());
     }
-
-    let location = redirect_response
-        .headers()
-        .get(header::LOCATION)
-        .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| "missing location header in releases redirect".to_string())?;
-
-    extract_tag_from_location(location)
-        .ok_or_else(|| format!("failed to parse tag from releases redirect location: {location}"))
+    let name = format!("Huayi-Canvas_{version}_{suffix}");
+    if !["", "v"]
+        .iter()
+        .any(|prefix| url == format!("{DOWNLOAD_ROOT}/{prefix}{version}/{name}"))
+    {
+        return Err("Unexpected installer URL for this platform and version".into());
+    }
+    Ok(name)
 }
 
-async fn fetch_update_manifest_from_url(manifest_url: &str) -> Result<UpdateManifest, String> {
-    let client = build_http_client(true)?;
-    let response = client
-        .get(manifest_url)
-        .header(header::ACCEPT, "application/json")
-        .header(header::USER_AGENT, "HuaYi-Updater")
-        .send()
-        .await
-        .map_err(|error| format!("update check request failed: {error}"))?;
-
-    if !response.status().is_success() {
-        return Err(format!("update check failed: {}", response.status()));
-    }
-
-    let manifest = response
-        .json::<UpdateManifest>()
-        .await
-        .map_err(|error| format!("failed to parse update manifest: {error}"))?;
-
-    if normalize_version(&manifest.version).is_empty() || manifest.url.trim().is_empty() {
-        return Err("update manifest missing version or url".to_string());
-    }
-
-    Ok(UpdateManifest {
-        version: normalize_version(&manifest.version),
-        notes: manifest.notes,
-        pub_date: manifest.pub_date,
-        url: manifest.url,
-        force: manifest.force,
-    })
+fn select_manifest(mut data: serde_json::Value, platform: &str) -> Result<UpdateManifest, String> {
+    // The legacy top-level fields always describe the Windows installer.
+    let entry = match data.get_mut("platforms") {
+        Some(platforms) => platforms.get_mut(platform).map(serde_json::Value::take),
+        None if platform == "windows" => Some(data),
+        None => None,
+    };
+    let mut manifest: UpdateManifest =
+        serde_json::from_value(entry.ok_or_else(|| format!("No update metadata for {platform}"))?)
+            .map_err(|e| format!("Invalid update metadata: {e}"))?;
+    manifest.version = manifest
+        .version
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_owned();
+    installer_name(platform, &manifest.url, &manifest.version)?;
+    Ok(manifest)
 }
 
-fn update_download_dir() -> Result<PathBuf, String> {
-    let directory = std::env::temp_dir().join("HuaYi-update");
-    std::fs::create_dir_all(&directory)
-        .map_err(|error| format!("failed to create update cache directory: {error}"))?;
-    Ok(directory)
-}
-
-#[tauri::command]
-pub async fn check_latest_release_tag() -> Result<Option<String>, String> {
-    match fetch_latest_release_tag().await {
-        Ok(tag) => Ok(Some(tag)),
-        Err(error) => Err(error),
-    }
+fn update_client(timeout: u64) -> Result<Client, String> {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .http1_only()
+        .user_agent("HuaYi-Updater")
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(timeout))
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -200,72 +78,62 @@ pub async fn fetch_update_manifest(manifest_url: Option<String>) -> Result<Updat
     let url = manifest_url
         .as_deref()
         .map(str::trim)
-        .filter(|value| !value.is_empty())
+        .filter(|v| !v.is_empty())
         .unwrap_or(DEFAULT_UPDATE_MANIFEST_URL);
-
-    fetch_update_manifest_from_url(url).await
-}
-
-#[tauri::command]
-pub async fn download_update_installer(
-    url: String,
-    version: String,
-) -> Result<DownloadedInstaller, String> {
-    let normalized_version = normalize_version(&version);
-    if normalized_version.is_empty() {
-        return Err("update version is empty".to_string());
-    }
-
-    let file_name = installer_file_name_from_url(&url, &normalized_version);
-    let target_path = update_download_dir()?.join(&file_name);
-
-    let client = build_http_client(true)?;
-    let response = client
-        .get(url.trim())
-        .header(header::USER_AGENT, "HuaYi-Updater")
+    let data = update_client(30)?
+        .get(url)
+        .header(header::ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|error| format!("failed to download installer: {error}"))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "failed to download installer: {}",
-            response.status()
-        ));
-    }
-
-    let bytes = response
-        .bytes()
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.to_string())?
+        .json()
         .await
-        .map_err(|error| format!("failed to read installer: {error}"))?;
-
-    if bytes.len() < 1024 * 1024 {
-        return Err("installer file is invalid: smaller than 1MB".to_string());
-    }
-
-    tokio::fs::write(&target_path, bytes)
-        .await
-        .map_err(|error| format!("failed to save installer: {error}"))?;
-
-    Ok(DownloadedInstaller {
-        path: target_path.to_string_lossy().to_string(),
-        file_name,
-    })
+        .map_err(|e| e.to_string())?;
+    select_manifest(data, PLATFORM)
 }
 
-#[tauri::command]
-pub async fn run_update_installer(app: AppHandle, path: String) -> Result<(), String> {
-    let installer_path = PathBuf::from(path.trim());
-    if !installer_path.is_file() {
-        return Err("installer does not exist, please download again".to_string());
+fn validate_installer(platform: &str, bytes: &[u8], size: Option<u64>) -> Result<(), String> {
+    if bytes.len() < 1024 * 1024 || size.is_some_and(|expected| bytes.len() as u64 != expected) {
+        return Err("Incomplete installer download".into());
     }
-
-    Command::new(&installer_path)
-        .spawn()
-        .map_err(|error| format!("failed to start installer: {error}"))?;
-
-    app.exit(0);
+    let valid = match platform {
+        "macos" => bytes[bytes.len() - 512..].starts_with(b"koly"),
+        "windows" => bytes.starts_with(b"MZ"),
+        _ => false,
+    };
+    if !valid {
+        return Err("Unexpected installer format".into());
+    }
     Ok(())
+}
+
+async fn download_installer(
+    url: &str,
+    version: &str,
+    size: Option<u64>,
+) -> Result<PathBuf, String> {
+    let name = installer_name(PLATFORM, url, version)?;
+    // The universal disk image may take several minutes to download.
+    let bytes = update_client(900)?
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.without_url().to_string())?
+        .bytes()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    validate_installer(PLATFORM, &bytes, size)?;
+    let directory = std::env::temp_dir().join("HuaYi-update").join(version);
+    tokio::fs::create_dir_all(&directory)
+        .await
+        .map_err(|e| e.to_string())?;
+    let path = directory.join(name);
+    tokio::fs::write(&path, bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 #[tauri::command]
@@ -273,7 +141,25 @@ pub async fn download_and_run_update(
     app: AppHandle,
     url: String,
     version: String,
+    size: Option<u64>,
 ) -> Result<(), String> {
-    let installer = download_update_installer(url, version).await?;
-    run_update_installer(app, installer.path).await
+    let path = download_installer(&url, &version, size).await?;
+    if cfg!(target_os = "macos") {
+        // Finder opens the disk image. Keep the project open until the user exits normally.
+        let status = Command::new("/usr/bin/open")
+            .arg(&path)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("Could not open the disk image".into());
+        }
+    } else {
+        Command::new(&path).spawn().map_err(|e| e.to_string())?;
+        app.exit(0);
+    }
+    Ok(())
 }
+
+#[cfg(test)]
+#[path = "update_tests.rs"]
+mod tests;

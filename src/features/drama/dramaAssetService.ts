@@ -5,6 +5,8 @@ import { getProviderApiKey, useSettingsStore } from '@/stores/settingsStore';
 import type { DramaMediaVersion, DramaPromptBaseline, SubjectAssetItem, SubjectAssetType, SubjectExtractNodeData } from '@/features/canvas/domain/canvasNodes';
 import { isSubjectExtractNode } from '@/features/canvas/domain/canvasNodes';
 import { canvasAiGateway } from '@/features/canvas/application/canvasServices';
+import type { GenerateImagePayload } from '@/features/canvas/application/ports';
+import { isHuayiImage, waitForImage } from '@/features/canvas/infrastructure/huayiImageJobs';
 import { normalizeDramaStylePrompt } from '@/features/canvas/application/workflowStyle';
 import { prepareNodeImageFromFile } from '@/features/canvas/application/imageData';
 import { prepareAssetResult } from './dramaImageResult';
@@ -16,6 +18,17 @@ import { dramaAssetId, getDramaWorkflowNodes, updateDramaAssets, updateDramaNode
 import type { DramaPickedImage } from './dramaImagePicker';
 
 export interface DramaImageTarget { assetId: string; variantId?: string }
+export type DramaImageReceipt = { id: string; prompt: string; model: string };
+type RememberImage = (receipt: DramaImageReceipt) => void;
+
+async function submitDramaImage(payload: GenerateImagePayload, model: string, isActive?: () => boolean, remember?: RememberImage) {
+  if (!isHuayiImage(payload)) return withImageDeadline(canvasAiGateway.generateImage(payload), payload.timeoutMs!);
+  const id = await canvasAiGateway.submitGenerateImageJob(payload, id => {
+    if (isActive && !isActive()) throw new Error(i18n.t('dramaStudio.taskProjectClosed'));
+    remember?.({ id, prompt: payload.prompt, model });
+  });
+  return waitForImage(id, canvasAiGateway.getGenerateImageJob, isActive);
+}
 export type DramaGroupSettings = NonNullable<SubjectExtractNodeData['assetGroupSettings']>[SubjectAssetType];
 
 // 普通图片请求按预计耗时估算；JIK 异步任务需覆盖上传、排队和轮询。
@@ -134,7 +147,7 @@ export async function uploadDramaAssetImage(projectId: string, assetId: string, 
 
 export async function requestDramaImageSource(projectId: string, prompt: string, referenceImages: string[], type?: SubjectAssetType,
   templateValues: Record<string, string> = {}, overrides: { model?: string; aspectRatio?: string; size?: string; options?: DramaImageOptions } = {},
-  isActive?: () => boolean) {
+  isActive?: () => boolean, remember?: RememberImage) {
   const { workflow, assets } = currentDrama(projectId);
   const group = type ? assets?.data.assetGroupSettings?.[type] : undefined;
   const settings = useSettingsStore.getState();
@@ -163,13 +176,13 @@ export async function requestDramaImageSource(projectId: string, prompt: string,
   await canvasAiGateway.setApiKey(model.providerId, key);
   if (isActive && !isActive()) throw new Error(i18n.t('dramaStudio.taskProjectClosed'));
   const timeoutMs = resolveImageTimeoutMs(model.expectedDurationMs, model.providerId);
-  const result = await withImageDeadline(canvasAiGateway.generateImage({
+  const result = await submitDramaImage({
     prompt: fullPrompt, model: request.requestModel, size, aspectRatio, referenceImages, extraParams, timeoutMs,
-  }), timeoutMs);
+  }, model.id, isActive, remember);
   return { source: result, prompt: fullPrompt, model: model.id };
 }
 
-export async function generateDramaAssetImage(projectId: string, assetId: string, variantId: string | undefined, isActive: () => boolean) {
+export async function generateDramaAssetImage(projectId: string, assetId: string, variantId: string | undefined, isActive: () => boolean, remember?: RememberImage) {
   const { asset, variant } = getDramaAsset(projectId, assetId, variantId);
   if (variant && !asset.imageUrl) throw new Error(i18n.t('dramaStudio.baseRequired'));
   const visual = variant?.prompt?.trim() || asset.prompt?.trim();
@@ -179,7 +192,7 @@ export async function generateDramaAssetImage(projectId: string, assetId: string
   const result = await requestDramaImageSource(projectId, prompt, variant && asset.imageUrl ? [asset.imageUrl] : [], asset.type, {
     name: asset.name, description: asset.desc, prompt, gender: asset.gender || '', age: asset.age || '',
     variant: variant?.title || '', variantDescription: variant?.description || '', type: asset.type,
-  }, {}, isActive);
+  }, {}, isActive, remember);
   if (!isActive()) return;
   const image = await prepareAssetResult(result.source, result.model);
   if (isActive()) applyDramaAssetImage(projectId, assetId, variantId, image, result.prompt, result.model);
@@ -207,7 +220,8 @@ export async function regenerateDramaAssetImage(
   variantId: string | undefined,
   request: DramaRegenRequest,
   onProgress?: (done: number, total: number) => void,
-  isActive?: () => boolean
+  isActive?: () => boolean,
+  remember?: RememberImage
 ) {
   // getDramaAsset 同时校验造型是否存在，不存在会直接抛错
   const { asset } = getDramaAsset(projectId, assetId, variantId);
@@ -258,10 +272,10 @@ export async function regenerateDramaAssetImage(
     onProgress?.(index + 1, total);
     if (isActive && !isActive()) break;
     getDramaAsset(projectId, assetId, variantId);
-    const result = await withImageDeadline(canvasAiGateway.generateImage({
+    const result = await submitDramaImage({
       prompt: fullPrompt, model: requestModel.requestModel, size, aspectRatio,
       referenceImages: references, extraParams, timeoutMs,
-    }), timeoutMs);
+    }, model.id, isActive, remember);
     if (isActive && !isActive()) return { total, model: model.id, prompt: fullPrompt };
     const image = await prepareAssetResult(result, model.id);
     if (isActive && !isActive()) break;
