@@ -55,6 +55,7 @@ export function DramaTaskLog({ projectId }: { projectId: string }) {
     pending: tasks.filter((task) => task.status === 'pending').length,
     done: tasks.filter((task) => task.status === 'done').length,
     failed: tasks.filter((task) => task.status === 'failed').length,
+    unknown: tasks.filter((task) => task.status === 'unknown').length,
     retryable: retryableTaskIds([...tasks].reverse()).size,
     canceled: tasks.filter((task) => task.status === 'canceled').length,
   }), [tasks]);
@@ -137,7 +138,7 @@ export function DramaTaskLog({ projectId }: { projectId: string }) {
       {counts.retryable > 0 && <button type="button" title={t('dramaStudio.taskRetryFailed', { count: counts.retryable })}
         className="flex h-5 w-5 items-center justify-center rounded text-amber-200/80 transition-colors hover:bg-white/[0.08] hover:text-amber-200"
         onClick={() => { retryFailed(projectId); void kickDramaQueue(projectId); }}><RotateCcw className="h-3 w-3" /></button>}
-      {(counts.done > 0 || counts.canceled > 0 || counts.failed > 0) && <button type="button" title={t('dramaStudio.taskClear')}
+      {(counts.done > 0 || counts.canceled > 0 || counts.failed > 0 || counts.unknown > 0) && <button type="button" title={t('dramaStudio.taskClear')}
         className="ml-auto flex h-5 w-5 items-center justify-center rounded text-text-muted transition-colors hover:bg-white/[0.08] hover:text-white"
         onClick={() => removeFinished(projectId)}><Trash2 className="h-3 w-3" /></button>}
     </div>

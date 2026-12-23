@@ -41,6 +41,7 @@ export function DramaTaskPanel({ projectId }: { projectId: string }) {
     pending: tasks.filter((task) => task.status === 'pending').length,
     done: tasks.filter((task) => task.status === 'done').length,
     failed: tasks.filter((task) => task.status === 'failed').length,
+    unknown: tasks.filter((task) => task.status === 'unknown').length,
     retryable: retryableTaskIds(tasks).size,
     canceled: tasks.filter((task) => task.status === 'canceled').length,
   }), [tasks]);
@@ -95,7 +96,7 @@ export function DramaTaskPanel({ projectId }: { projectId: string }) {
       {active && <UiButton size="sm" variant="ghost" className="gap-1 !h-7 !px-2 !text-[11px]" onClick={() => cancelProject(projectId)}><X className="h-3 w-3" />{t('dramaStudio.taskCancel')}</UiButton>}
       {counts.retryable > 0 && <UiButton size="sm" variant="ghost" className="gap-1 !h-7 !px-2 !text-[11px] text-amber-200"
         onClick={() => { retryFailed(projectId); void kickDramaQueue(projectId); }}><RotateCcw className="h-3 w-3" />{t('dramaStudio.taskRetryFailed', { count: counts.retryable })}</UiButton>}
-      {(counts.done > 0 || counts.canceled > 0 || counts.failed > 0) && <UiButton size="sm" variant="ghost" className="ml-auto gap-1 !h-7 !px-2 !text-[11px]" onClick={() => removeFinished(projectId)}><Trash2 className="h-3 w-3" />{t('dramaStudio.taskClear')}</UiButton>}
+      {(counts.done > 0 || counts.canceled > 0 || counts.failed > 0 || counts.unknown > 0) && <UiButton size="sm" variant="ghost" className="ml-auto gap-1 !h-7 !px-2 !text-[11px]" onClick={() => removeFinished(projectId)}><Trash2 className="h-3 w-3" />{t('dramaStudio.taskClear')}</UiButton>}
     </div>
   </div>;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Crop, Download, Edit3, Globe2, PenLine, Scissors } from 'lucide-react';
+import { ChevronDown, Crop, Download, Globe2, PenLine, Scissors } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { NODE_TOOL_TYPES, type ImageEditNodeData, type NodeToolType } from '../../domain/canvasNodes';
 import { canvasEventBus } from '../../application/canvasServices';
@@ -77,19 +77,6 @@ export function ImageActionToolbar({ id, data, title, downloadName, source, onEm
         </button>
         {showAnnotationToolMenu ? (
           <div className="absolute left-0 top-full mt-1.5 w-[180px] overflow-hidden rounded-xl border border-[rgba(50,101,188,0.36)] bg-[#0b0d12] p-1.5 shadow-[0_18px_54px_rgba(0,0,0,0.72)]">
-            <button
-              type="button"
-              className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-[10px] font-semibold text-white/90 transition-colors hover:bg-[rgba(50,101,188,0.18)]"
-              onClick={() => {
-                close();
-                runQuickAction('图像编辑模式：以参考图为基础进行轻量重绘，保持整体构图、服装道具、场景结构和视觉风格，只优化画面清晰度、光影、质感、色彩和细节完成度，不添加敏感内容，不改变画面主题，16:9 横版构图');
-              }}
-            >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[rgba(50,101,188,0.32)] bg-[rgba(50,101,188,0.10)]">
-                <Edit3 className="h-3.5 w-3.5" color="#3265bc" />
-              </span>
-              编辑
-            </button>
             <button
               type="button"
               className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-[10px] font-semibold text-white/90 transition-colors hover:bg-[rgba(50,101,188,0.18)] disabled:cursor-not-allowed disabled:text-white/32"

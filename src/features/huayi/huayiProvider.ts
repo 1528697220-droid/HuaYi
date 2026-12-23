@@ -161,10 +161,23 @@ function buildHuayiModelFamilies(source: HuayiModelSnapshot[]): HuayiModelFamily
     family.variants.push({ value: descriptor.value, label: descriptor.value, model: item });
   }
 
-  return Array.from(families.values()).map((family) => ({
+  const built = Array.from(families.values()).map((family) => ({
     ...family,
     variants: [...family.variants].sort((a, b) => resolutionRank(a.value) - resolutionRank(b.value)),
   }));
+  // 不同族共用同一个自定义显示名时（例如灵动的 480p / 720p 都叫同一名字），
+  // 菜单里会出现两条一模一样的选项、分不清是哪一档；在重名的族后补上分辨率档位。
+  const nameCounts = new Map<string, number>();
+  for (const family of built) {
+    const key = `${family.kind}:${family.displayName}`;
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+  return built.map((family) => {
+    if ((nameCounts.get(`${family.kind}:${family.displayName}`) ?? 0) < 2) return family;
+    const tiers = Array.from(new Set(family.variants.map((variant) => variant.label || variant.value).filter(Boolean)));
+    if (!tiers.length) return family;
+    return { ...family, displayName: `${family.displayName}（${tiers.join('/')}）` };
+  });
 }
 
 function priceOf(model: HuayiModelSnapshot): { priceYuan?: number; priceUnit?: CustomApiModel['priceUnit'] } {
@@ -228,11 +241,15 @@ export function buildHuayiProviderModels(source: HuayiModelSnapshot[]): CustomAp
     const refs = m.refs ?? (happy ? [50, 0, 10] : flash ? [10, 5, 5] : seed ? [9, 3, 3]
       : pearHappy || m.id.startsWith('C5-happywan-') ? [50, 10, 10]
       : m.requiresImage ? [1, 0, 0] : [0, 0, 0]);
+    const modes = m.videoModes;
     const generationModes: CustomVideoGenerationModeId[] = [];
-    if (!m.requiresImage) generationModes.push('text_to_video');
-    if (refs[0] && (!m.videoModes || m.videoModes.includes('image2video'))) generationModes.push('image_to_video');
-    if ((refs[0] > 1 || refs[1] || refs[2]) && (!m.videoModes || m.videoModes.includes('reference2video'))) generationModes.push('universal_reference');
-    if (m.provider === 'pear' && refs[1] && (m.videoModes?.includes('video2video') ?? pearHappy)) generationModes.push('video_edit');
+    if (!m.requiresImage && (!modes || modes.includes('text2video'))) generationModes.push('text_to_video');
+    if (refs[0] && (!modes || modes.includes('image2video'))) generationModes.push('image_to_video');
+    // 首尾帧：首帧、尾帧按 images 数组顺序传递；单首帧用法也归在这个模式下。
+    if (refs[0] > 0 && modes?.includes('first_last_frame')) generationModes.push('first_last_frame');
+    if ((refs[0] > 1 || refs[1] || refs[2]) && (!modes || modes.includes('reference2video'))) generationModes.push('universal_reference');
+    if (m.provider === 'pear' && refs[1] && (modes?.includes('video2video') ?? pearHappy)) generationModes.push('video_edit');
+    if (!generationModes.length) generationModes.push(m.requiresImage ? 'image_to_video' : 'text_to_video');
     const ratios = m.ratios?.length ? m.ratios : ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', ...(happy ? ['auto'] : [])];
     // 同族各档位的时长范围必须取「最严格的」那个：合并后用户可能切到限制更紧的档位，
     // 拿最宽松的值放行会被上游按档位拒绝。

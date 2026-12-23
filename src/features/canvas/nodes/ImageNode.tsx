@@ -210,6 +210,33 @@ export const ImageNode = memo(({ id, data, selected, type, width, height }: Imag
     return resolveImageDisplayUrl(data.imageUrl);
   }, [data.imageUrl]);
 
+  // 当前展示图片（含导入图片）的真实像素尺寸，在节点头部显示「2560×1440」这类标注。
+  const [imagePixelSize, setImagePixelSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const source = (data.imageUrl || data.previewImageUrl || '').trim();
+    if (!source) {
+      setImagePixelSize(null);
+      return;
+    }
+    let cancelled = false;
+    const probe = new Image();
+    probe.onload = () => {
+      if (cancelled) return;
+      if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+        setImagePixelSize({ width: probe.naturalWidth, height: probe.naturalHeight });
+      } else {
+        setImagePixelSize(null);
+      }
+    };
+    probe.onerror = () => {
+      if (!cancelled) setImagePixelSize(null);
+    };
+    probe.src = resolveImageDisplayUrl(source);
+    return () => {
+      cancelled = true;
+    };
+  }, [data.imageUrl, data.previewImageUrl]);
+
   const handleDownloadComposeManifest = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     if (!composeManifest) {
@@ -306,13 +333,23 @@ export const ImageNode = memo(({ id, data, selected, type, width, height }: Imag
         titleClassName="inline-block max-w-none overflow-visible whitespace-nowrap align-bottom"
         rightSlot={
           data.imageUrl || data.previewImageUrl ? (
-            <span
-              className="inline-flex h-5 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-1.5 text-[10px] font-medium leading-none text-emerald-300 shadow-sm backdrop-blur"
-              title="节点状态：图片"
-            >
-              <ImageIcon className="h-3 w-3" />
-              图片
-            </span>
+            <div className="flex items-center gap-1.5">
+              {imagePixelSize && (
+                <span
+                  className="text-[10px] font-medium leading-none tabular-nums text-white/45"
+                  title="图片像素尺寸"
+                >
+                  {imagePixelSize.width}×{imagePixelSize.height}
+                </span>
+              )}
+              <span
+                className="inline-flex h-5 items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-1.5 text-[10px] font-medium leading-none text-emerald-300 shadow-sm backdrop-blur"
+                title="节点状态：图片"
+              >
+                <ImageIcon className="h-3 w-3" />
+                图片
+              </span>
+            </div>
           ) : (
             <NodeStatusBadge data={data as unknown as Record<string, unknown>} preferredKind="image" />
           )

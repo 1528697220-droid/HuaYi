@@ -75,15 +75,15 @@ function getCompactModelDisplayName(displayName: string): string {
 }
 
 const PANEL_MARGIN = 12;
-const MODEL_PANEL_WIDTH = 480;
+const MODEL_PANEL_WIDTH = 584;
 const PARAMS_PANEL_WIDTH = 246;
 const OTHER_PARAMS_PANEL_WIDTH = 210;
 const OTHER_PARAMS_PANEL_CLASS_NAME = 'w-[210px] rounded-xl border-white/10 bg-[#111217]/95 p-1.5 shadow-2xl backdrop-blur-xl';
-const DEFAULT_MODEL_PANEL_CLASS_NAME = 'inline-block min-w-[480px] max-w-[calc(100vw-32px)] p-1';
+const DEFAULT_MODEL_PANEL_CLASS_NAME = 'inline-block min-w-[584px] max-w-[calc(100vw-32px)] p-1.5';
 const DEFAULT_PROVIDER_OPTION_CLASS_NAME =
-  'min-w-0 px-2 text-left';
+  'min-w-0 px-2.5 text-left';
 const DEFAULT_MODEL_OPTION_CLASS_NAME =
-  'min-h-8 min-w-0 max-w-full justify-start px-2 py-1.5 text-left';
+  'min-h-11 min-w-0 max-w-full justify-start px-2.5 py-2 text-left';
 
 function ModelMenuIcon({ label, className = '' }: { label?: string; className?: string }) {
   const normalized = (label || 'AI').trim();
@@ -120,6 +120,50 @@ function getRatioPreviewStyle(ratio: string): { width: number; height: number } 
     width: Math.max(6, Math.round((box * width) / height)),
     height: box,
   };
+}
+
+const MENU_PRICE_SETTINGS = {
+  displayCurrencyMode: 'cny',
+  usdToCnyRate: 7.2,
+  preferDiscountedPrice: false,
+  grsaiCreditTierId: 'tier-10',
+} as const;
+
+function formatMenuUnitPrice(amount: number): string {
+  return `¥${amount.toFixed(3).replace(/(\.\d{2})0$/, '$1')}`;
+}
+
+function menuPriceUnitSuffix(unit: unknown): string {
+  return unit === 'second' ? '/秒' : unit === 'image' ? '/张' : unit === 'run' ? '/条' : '';
+}
+
+/**
+ * 模型菜单悬停说明：华艺 API 模型用「支持的清晰度档位 + 单价」替代泛化的
+ * 「自定义模型」描述；各档价格不同时逐档标出（如 720P ¥0.30/秒），同价时合并显示。
+ * 其他供应商保持原有名称 + 描述。
+ */
+export function buildModelMenuTitle(model: ImageModelDefinition | VideoModelDefinition): string {
+  const fallback = [model.displayName, model.description].filter(Boolean).join(' · ');
+  if (model.providerId !== 'custom-huayi') return fallback;
+  const resolutions = model.resolutions ?? [];
+  if (!resolutions.length) return fallback;
+  const priced: Array<{ label: string; text: string }> = [];
+  for (const option of resolutions) {
+    const quote = model.pricing?.quote({ resolution: option.value, settings: MENU_PRICE_SETTINGS });
+    if (!quote || !Number.isFinite(quote.amount)) continue;
+    priced.push({
+      label: option.label,
+      text: `${formatMenuUnitPrice(quote.amount)}${menuPriceUnitSuffix(quote.metadata?.unit)}`,
+    });
+  }
+  if (!priced.length) {
+    return `${model.displayName} · ${resolutions.map((option) => option.label).join(' / ')}`;
+  }
+  const uniquePrices = new Set(priced.map((item) => item.text));
+  if (uniquePrices.size === 1) {
+    return `${model.displayName} · ${priced.map((item) => item.label).join(' / ')} · ${priced[0].text}`;
+  }
+  return `${model.displayName} · ${priced.map((item) => `${item.label} ${item.text}`).join(' · ')}`;
 }
 
 function resolveTranslatedText(
@@ -468,7 +512,7 @@ export const ModelParamsControls = memo(({
         <UiChipButton
           active={openPanel === 'model'}
           className={`${chipClassName} ${modelChipClassName} ${level ? '!min-w-0 !max-w-full' : ''}`}
-            title={[versionLabel || selectedModel.displayName, selectedModel.description].filter(Boolean).join(' · ')}
+            title={versionLabel ? [versionLabel, selectedModel.description].filter(Boolean).join(' · ') : buildModelMenuTitle(selectedModel)}
           onClick={(event) => {
             event.stopPropagation();
             if (openPanel === 'model') {
@@ -582,21 +626,21 @@ export const ModelParamsControls = memo(({
           style={buildPanelStyle(modelPanelAnchor, modelPanelAlign, MODEL_PANEL_WIDTH)}
         >
           <div
-            className={`${modelPanelClassName} flex h-[350px] items-stretch gap-2`}
+            className={`${modelPanelClassName} flex h-[420px] items-stretch gap-3`}
             style={modelPanelAnchor ? { maxHeight: Math.max(0,
               (modelPanelAnchor.placement === 'above' ? modelPanelAnchor.top : window.innerHeight - modelPanelAnchor.top) - PANEL_MARGIN
             ) } : undefined}
           >
-            <UiPanel className="h-full w-[174px] rounded-xl border-white/10 bg-[#111217]/95 p-1.5 shadow-2xl backdrop-blur-xl">
-              <div className="ui-scrollbar h-full overflow-y-auto pr-0.5">
-                <div className="space-y-1">
+            <UiPanel className="h-full w-[210px] rounded-2xl border-white/10 bg-[#111217]/95 p-2 shadow-2xl backdrop-blur-xl">
+              <div className="ui-scrollbar h-full overflow-y-auto pr-1">
+                <div className="space-y-1.5">
                   {providerOptions.map((provider) => {
                     const active = provider.id === panelProviderId;
                     const providerLabel = provider.label || provider.name;
                     return (
                       <button
                         key={provider.id}
-                        className={`flex h-9 w-full items-center gap-2 rounded-lg text-xs transition-colors ${providerOptionClassName} ${active
+                        className={`flex h-11 w-full items-center gap-2.5 rounded-lg text-sm transition-colors ${providerOptionClassName} ${active
                           ? 'bg-white/10 text-text-dark'
                           : 'text-text-muted hover:bg-white/[0.06] hover:text-text-dark'
                           }`}
@@ -606,13 +650,13 @@ export const ModelParamsControls = memo(({
                         }}
                       >
                         {getProviderLogoPath(provider.id) ? (
-                          <ProviderLogo providerId={provider.id} className="h-5 w-5" />
+                          <ProviderLogo providerId={provider.id} className="h-6 w-6" />
                         ) : (
-                          <ModelMenuIcon label={providerLabel} className="h-5 w-5 shrink-0 text-[9px]" />
+                          <ModelMenuIcon label={providerLabel} className="h-6 w-6 shrink-0 text-[10px]" />
                         )}
                         <span className="min-w-0 flex-1 truncate font-semibold">{providerLabel}</span>
-                        {provider.id === 'jik' && <span className="text-[10px] tabular-nums">{imageModels.filter(model => model.providerId === provider.id).length}</span>}
-                        <ChevronRight className="h-3 w-3 shrink-0 text-white/30" />
+                        {provider.id === 'jik' && <span className="text-xs tabular-nums">{imageModels.filter(model => model.providerId === provider.id).length}</span>}
+                        <ChevronRight className="h-4 w-4 shrink-0 text-white/30" />
                       </button>
                     );
                   })}
@@ -620,9 +664,9 @@ export const ModelParamsControls = memo(({
               </div>
             </UiPanel>
 
-            <UiPanel className="h-full w-[286px] rounded-xl border-white/10 bg-[#111217]/95 p-1.5 shadow-2xl backdrop-blur-xl">
-              <div className="ui-scrollbar nowheel h-full overflow-y-auto overscroll-contain pr-0.5">
-                <div className="space-y-1">
+            <UiPanel className="h-full w-[350px] rounded-2xl border-white/10 bg-[#111217]/95 p-2 shadow-2xl backdrop-blur-xl">
+              <div className="ui-scrollbar nowheel h-full overflow-y-auto overscroll-contain pr-1">
+                <div className="space-y-1.5">
                   {modelGroups.map((group) => {
                     const active = group.models.some((model) => model.id === selectedModel.id)
                       && (!group.version || group.version === currentVersion);
@@ -631,8 +675,8 @@ export const ModelParamsControls = memo(({
                     return (
                       <button
                         key={group.name}
-                        title={[group.version ? group.name : targetModel.displayName, targetModel.description].filter(Boolean).join(' · ')}
-                        className={`flex min-h-9 w-full items-center gap-2 rounded-lg text-xs transition-colors ${modelOptionClassName} ${active
+                        title={group.version ? [group.name, targetModel.description].filter(Boolean).join(' · ') : buildModelMenuTitle(targetModel)}
+                        className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg text-sm transition-colors ${modelOptionClassName} ${active
                           ? 'bg-white/10 text-text-dark'
                           : 'text-text-muted hover:bg-white/[0.06] hover:text-text-dark'
                           }`}
@@ -643,9 +687,9 @@ export const ModelParamsControls = memo(({
                         }}
                       >
                         {getProviderLogoPath(targetModel.providerId) ? (
-                          <ProviderLogo providerId={targetModel.providerId} className="h-5 w-5" />
+                          <ProviderLogo providerId={targetModel.providerId} className="h-6 w-6" />
                         ) : (
-                          <ModelMenuIcon label={group.name} className="h-5 w-5 shrink-0 text-[9px]" />
+                          <ModelMenuIcon label={group.name} className="h-6 w-6 shrink-0 text-[10px]" />
                         )}
                         <span className="min-w-0 flex-1 truncate font-semibold">{withJikBilling(targetModel.id, group.name, t)}</span>
                       </button>

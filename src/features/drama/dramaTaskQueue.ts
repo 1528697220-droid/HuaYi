@@ -269,9 +269,9 @@ export const useDramaTaskQueue = create<DramaTaskQueueState>()(
         void kickDramaQueue(task.projectId);
       },
       removeFinished: (projectId) => set((state) => ({
-        // 只保留还在排队/执行的任务，完成、失败、取消都可以清掉
+        // 清除历史：只保留还在排队/执行中的任务；完成、失败、取消、待核实（含报错信息）一律清掉。
         items: state.items.filter((task) => task.projectId !== projectId
-          || isUnfinished(task)),
+          || ['pending', 'running', 'submitted', 'generating'].includes(task.status)),
       })),
       _start: (id) => set((state) => ({
         items: state.items.map((task) => (task.id === id

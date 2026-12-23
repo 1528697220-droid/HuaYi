@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { DramaSceneVideoPrice } from './DramaSceneVideoPrice';
 import { DramaMediaHistory } from './DramaMediaHistory';
 import type { DramaImageOptions } from '@/features/canvas/domain/canvasNodes';
-import { Download, Film, ImagePlus, Pause, Play, Plus, RotateCcw, Trash2, Upload, ChevronDown, X, Clock3 } from 'lucide-react';
+import { Download, Film, ImagePlus, Pause, Play, Plus, RotateCcw, Trash2, Upload, ChevronDown, X, Clock3, ZoomIn } from 'lucide-react';
 import { UiButton, UiInput, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
 import { isStoryboardPromptNode, type ScriptSegmentItem, type StoryboardPromptNodeData, type StoryboardPromptSceneItem, type SubjectAssetItem } from '@/features/canvas/domain/canvasNodes';
 import { resolveImageDisplayUrl } from '@/features/canvas/application/imageData';
@@ -268,6 +269,20 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
   const [videoModeMenuFor, setVideoModeMenuFor] = useState('');
   /** 正在播放中的音色条目 id，用于切换播放/暂停图标 */
   const [playingVoice, setPlayingVoice] = useState('');
+  /** 分镜图放大预览：url 用原图 imageUrl，再点遮罩或按 Esc 缩回 */
+  const [imagePreview, setImagePreview] = useState<{ url: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!imagePreview) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setImagePreview(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [imagePreview]);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const playVoice = (id: string, url?: string | null) => {
     const source = (url || '').trim();
@@ -616,8 +631,16 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
           </div>}
         </div>
         <div className="flex flex-col space-y-2 rounded-xl border border-border-dark p-3">
-          <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-bg-dark">
-            {scene.imageUrl && <img src={resolveImageDisplayUrl(scene.previewImageUrl || scene.imageUrl)} alt={scene.title} className="absolute inset-0 h-full w-full object-contain" />}
+          <div className="group relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-bg-dark">
+            {scene.imageUrl && <button type="button" aria-label={t('dramaStudio.viewLargeImage')} title={t('dramaStudio.viewLargeImage')}
+              onClick={() => setImagePreview({ url: scene.imageUrl!, name: scene.title })}
+              className="absolute inset-0 block h-full w-full cursor-zoom-in">
+              {/* 缩略图用 previewImage 加载快，放大层里看的是 imageUrl 原图 */}
+              <img src={resolveImageDisplayUrl(scene.previewImageUrl || scene.imageUrl)} alt={scene.title} className="h-full w-full object-contain" />
+              <span className="pointer-events-none absolute bottom-2 right-2 rounded-lg bg-black/60 p-1 text-white/85 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                <ZoomIn className="h-3.5 w-3.5" />
+              </span>
+            </button>}
             <DramaSceneImageStatus task={imageTask} paused={paused} hasImage={!!scene.imageUrl} />
             <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/[0.55] px-1.5 py-0.5 text-[10px] text-white/85">{t('dramaStudio.shotImageLabel')}</span>
             <span className="pointer-events-none absolute right-2 top-2 rounded bg-black/[0.55] px-1.5 py-0.5 text-[10px] tabular-nums text-white/70">{sceneImage.model?.aspectRatios.find(item => item.value === sceneImage.ratio)?.label || sceneImage.ratio || "16:9"}</span>
@@ -840,5 +863,15 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
         <UiButton size="sm" disabled={busy} onClick={() => restoreHistory(record.id)}><RotateCcw className="mr-1 h-3 w-3" />{t('dramaStudio.restoreAnalysis')}</UiButton>
       </div>)}</div> : <p className="text-xs text-text-muted">{t('dramaStudio.noAnalysisHistory')}</p>}
     </UiPanel>}
+    {imagePreview && typeof document !== 'undefined' ? createPortal(
+      <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/[0.92] p-3 backdrop-blur-sm" role="dialog" aria-modal="true"
+        aria-label={imagePreview.name} onClick={() => setImagePreview(null)}>
+        <img src={resolveImageDisplayUrl(imagePreview.url)} alt={imagePreview.name} draggable={false}
+          className="h-[92vh] w-[96vw] object-contain drop-shadow-[0_30px_90px_rgba(0,0,0,0.7)]" />
+        <button type="button" aria-label={t('common.close')} onClick={() => setImagePreview(null)}
+          className="absolute right-4 top-4 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white/80 shadow-lg transition-colors hover:bg-white/[0.16] hover:text-white">
+          <X className="h-5 w-5" />
+        </button>
+      </div>, document.body) : null}
   </div>;
 }

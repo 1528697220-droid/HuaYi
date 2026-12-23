@@ -55,10 +55,10 @@ interface TextEditorState {
 }
 
 const TOOL_BUTTONS: ToolButton[] = [
+  { type: 'pen', label: '画笔', icon: Brush },
   { type: 'rect', label: '矩形', icon: Square },
   { type: 'ellipse', label: '圆形', icon: Circle },
   { type: 'arrow', label: '箭头', icon: ArrowRight },
-  { type: 'pen', label: '画笔', icon: Brush },
   { type: 'text', label: '文本', icon: Type },
 ];
 
@@ -197,7 +197,7 @@ function pruneUndefinedToolOptionsPatch(patch: Partial<ToolOptions>): Partial<To
 
 export function AnnotateToolEditor({ options, onOptionsChange, sourceImageUrl }: VisualToolEditorProps) {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
-  const [tool, setTool] = useState<AnnotationToolType>('rect');
+  const [tool, setTool] = useState<AnnotationToolType>('pen');
   const [annotations, setAnnotations] = useState<AnnotationItem[]>(() =>
     parseAnnotationItems(options.annotations)
   );

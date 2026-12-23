@@ -122,7 +122,7 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
       </label>}
       <div ref={log} role="log" className="h-56 min-h-24 space-y-2 overflow-y-auto rounded-lg bg-bg-dark/55 p-2 lg:h-auto lg:flex-1">
         {!messages.length && <p className="px-1 py-2 text-xs leading-5 text-text-muted">{t('dramaStudio.assistantHint')}</p>}
-        {messages.map(message => <div key={message.id} className={'rounded-lg p-2 text-xs leading-5 ' +
+        {messages.map(message => <div key={message.id} className={'rounded-lg p-2 text-sm leading-5 ' +
           (message.role === 'user' ? 'ml-4 bg-accent/10' : 'bg-surface-dark')}>
           <p className="mb-1 text-[11px] text-text-muted">{t(message.role === 'user' ? 'dramaStudio.you' : 'dramaStudio.assistantTitle')}</p>
           {!message.report && message.role === 'assistant' && message.text.length > 260
