@@ -11,7 +11,7 @@ import { findAvailableMediaModel } from '@/features/canvas/models';
 import { resolveImageDisplayUrl } from '@/features/canvas/application/imageData';
 import { getProviderApiKey, resolveActiveImagePromptPresetOverrides, useSettingsStore } from '@/stores/settingsStore';
 import { deleteDramaAsset, dramaAssetId, patchDramaAsset, updateDramaAssets } from './dramaEditorService';
-import { applyDramaAssetImage, patchDramaGroup, removeDramaAssetImageVersion, type DramaGroupSettings, type DramaImageTarget } from './dramaAssetService';
+import { patchDramaGroup, removeDramaAssetImageVersion, restoreDramaAssetImage, type DramaGroupSettings, type DramaImageTarget } from './dramaAssetService';
 import { currentDramaTemplate, dramaPresetOptions, isLegacyDramaExtractTemplate, matchDramaPresetId, resolveDramaPresetPrompt } from './dramaPromptPresets';
 import { bindDramaVoice, downloadDramaMedia, importDramaLibraryImage, pushDramaAssetToLibrary, uploadDramaVoice } from './dramaLibraryService';
 import { useDramaTaskQueue } from './dramaTaskQueue';
@@ -305,8 +305,8 @@ export function DramaAssetSection({ projectId, type, assets, busy, groupSettings
           </div>
           <DramaMediaHistory kind="image" versions={selected.asset.imageHistory} disabled={busy}
             className="mt-4 rounded-xl border border-border-dark p-3"
-            onRestore={(version) => applyDramaAssetImage(projectId, selected.id, undefined,
-              { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}
+            onRestore={(version) => restoreDramaAssetImage(projectId, selected.id, undefined,
+              { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl })}
             onDelete={(version) => removeDramaAssetImageVersion(projectId, selected.id, version.id)} />
           {(type === 'role' || type === 'scene') && <div className="mt-4 border-t border-border-dark pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm">{t(type === 'role' ? 'dramaStudio.variants' : 'dramaStudio.views')}</h4>
@@ -332,8 +332,8 @@ export function DramaAssetSection({ projectId, type, assets, busy, groupSettings
                   <UiButton size="sm" aria-label={t('dramaStudio.deleteAsset')} disabled={busy} onClick={() => patch({ variants: selected.asset.variants?.filter((item) => item.id !== variant.id) })}><Trash2 className="h-3 w-3" /></UiButton></div>
                 <DramaMediaHistory kind="image" versions={variant.imageHistory} disabled={busy}
                   className="mt-2"
-                  onRestore={(version) => applyDramaAssetImage(projectId, selected.id, variant.id,
-                    { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl }, version.prompt, version.model)}
+                  onRestore={(version) => restoreDramaAssetImage(projectId, selected.id, variant.id,
+                    { imageUrl: version.imageUrl!, previewImageUrl: version.previewImageUrl })}
                   onDelete={(version) => removeDramaAssetImageVersion(projectId, selected.id, version.id, variant.id)} />
               </div>)}
             </div></div>

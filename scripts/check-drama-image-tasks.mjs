@@ -35,7 +35,7 @@ try {
   const { resolveImageTimeoutMs } = await load('features/drama/dramaAssetService.ts');
   const { useDramaTaskQueue } = await load('features/drama/dramaTaskQueue.ts');
   const { sceneImageTasks, canQueueSceneImage } = await load('features/drama/dramaImageTasks.ts');
-  const { DramaSceneImageStatus, DramaSceneImageError } = await load('features/drama/DramaSceneImageStatus.tsx');
+  const { DramaSceneImageStatus, DramaSceneTaskStatus, DramaSceneImageError } = await load('features/drama/DramaSceneImageStatus.tsx');
   const q = useDramaTaskQueue.getState;
   const p = useProjectStore.getState;
   const shot = { id: 's', title: 'Shot', prompt: 'test', videoError: 'unrelated' };
@@ -97,6 +97,13 @@ try {
   assert.equal(written.videoError, 'unrelated');
   assert.equal(written.imageHistory.length, 1);
   assert.equal(status(task(), false, true), '');
+  const videoStatus = renderToStaticMarkup(createElement(DramaSceneTaskStatus, {
+    task: { ...task(), kind: 'sceneVideo', status: 'generating' }, paused: false, placement: 'video-overlay',
+    runningLabel: i18n.t('dramaStudio.videoGenerating'),
+  }));
+  assert.ok(videoStatus.includes(i18n.t('dramaStudio.videoGenerating')));
+  assert.match(videoStatus, /392/);
+  assert.match(videoStatus, /bottom-8/);
   assert.equal(calls.length, 1);
   console.log('PASS queued, paused, 392s elapsed, 15min JIK deadline, one request, image writeback and video isolation');
   assert.equal(q().enqueue([input]), 1);

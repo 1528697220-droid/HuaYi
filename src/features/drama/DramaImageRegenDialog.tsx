@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { DramaImageQuality } from './DramaImageQuality';
 import { DramaJikImagePrice } from './DramaJikImagePrice';
+import type { SceneImageSettings } from './dramaSceneImageSettings';
 import type { DramaImageOptions } from '@/features/canvas/domain/canvasNodes';
 import { currentDrama } from './dramaAssetService';
 import { Link2, Loader2, Sparkles, Upload, X } from 'lucide-react';
-import { UiButton, UiSelect, UiTextArea } from '@/components/ui';
+import { UiButton, UiSelect } from '@/components/ui';
 import type { CanvasAssetCategory } from '@/commands/assetLibrary';
 import { AssetLibraryPicker } from '@/features/canvas/AssetLibraryPicker';
 import { resolveImageDisplayUrl, prepareNodeImageFromFile } from '@/features/canvas/application/imageData';
@@ -16,6 +17,7 @@ import { ProviderModelSelect } from '@/features/canvas/ui/ProviderModelSelect';
 import type { RoleImageVariant, SubjectAssetItem, SubjectAssetType } from '@/features/canvas/domain/canvasNodes';
 import { resolveActiveImagePromptPresetOverrides, useSettingsStore } from '@/stores/settingsStore';
 import { dramaPresetOptions } from './dramaPromptPresets';
+import { DramaPromptField, type DramaPromptMention } from './DramaPromptField';
 import { enqueueDramaTasks } from './dramaTaskQueue';
 import { saveDramaAssetPrompt } from './dramaAssetService';
 import { nudgeAfterNativeDialog, pickDramaImageFile, type DramaPickedImage } from './dramaImagePicker';
@@ -29,10 +31,17 @@ interface Props {
   variant?: RoleImageVariant;
   imageModels: ImageModelDefinition[];
   defaultModelId: string;
+  sceneId?: string;
+  sceneSettings?: SceneImageSettings;
+  sceneReferences?: string[];
+  sceneMentions?: DramaPromptMention[];
+  initialPrompt?: string;
+  onRegenerateScene?: (request: { prompt: string; modelId: string; options: DramaImageOptions; size: string; aspectRatio: string; references: string[] }) => string | undefined;
   onClose: () => void;
 }
 
-export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, variant, imageModels, defaultModelId, onClose }: Props) {
+export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, variant, imageModels, defaultModelId,
+  sceneId, sceneSettings, sceneReferences, sceneMentions, initialPrompt, onRegenerateScene, onClose }: Props) {
   const { t } = useTranslation();
   const rawPresetOverrides = useSettingsStore((state) => state.imagePromptPresetOverrides);
   // 和画布一致：记住上一次选的图片模型，下次打开（包括换素材）默认还是它
@@ -50,6 +59,26 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
   const [pickerOpen, setPickerOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const referenceMentions = useMemo<DramaPromptMention[]>(() => references.map((imageUrl, index) => {
+    const named = sceneMentions?.find(item => item.imageUrl === imageUrl);
+    return named ?? { id: imageUrl, label: `参考图${index + 1}`, imageUrl };
+  }), [references, sceneMentions]);
+  const removeReference = (index?: number) => {
+    const next = references.filter((_, i) => index !== undefined && i !== index);
+    // 一次替换，避免把刚从参考图2改成参考图1的标记再次删除。移除角色图时保留正文中的名字。
+    const labels = referenceMentions.map(item => item.label).filter(Boolean)
+      .sort((a, b) => b.length - a.length).map(label => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (labels.length) {
+      const pattern = new RegExp(`@(${labels.join('|')})(?![0-9])`, 'gu');
+      setPrompt(text => text.replace(pattern, (token, label: string) => {
+        const previous = referenceMentions.findIndex(item => item.label === label);
+        const position = next.indexOf(references[previous]);
+        if (label !== `参考图${previous + 1}`) return position < 0 ? label : token;
+        return position < 0 ? '' : `@参考图${position + 1}`;
+      }));
+    }
+    setReferences(next);
+  };
 
   const model = findAvailableMediaModel(imageModels, modelId || defaultModelId)
     || findAvailableMediaModel(imageModels, defaultModelId)
@@ -59,20 +88,21 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
   // 每次打开（或切换素材/造型）重置表单，预填当前提示词与主体参考图
   useEffect(() => {
     if (!open) return;
-    const initialModel = findAvailableMediaModel(imageModels, lastImageModelId)
+    const requestedModelId = sceneSettings?.model || lastImageModelId || defaultModelId;
+    const initialModel = findAvailableMediaModel(imageModels, requestedModelId)
       || findAvailableMediaModel(imageModels, defaultModelId)
       || imageModels[0];
     setModelId(initialModel?.id || '');
     const { workflow } = currentDrama(projectId);
-    setOptions(initialModel?.id === workflow.imageModel ? workflow.imageOptions ?? {} : {});
-    setSize(initialModel?.defaultResolution || '');
+    setOptions(sceneSettings?.options ?? (initialModel?.id === workflow.imageModel ? workflow.imageOptions ?? {} : {}));
+    setSize(sceneSettings?.size || initialModel?.defaultResolution || '');
     // 素材图默认按 16:9 出图；模型不支持时退回它的默认比例
-    setRatio(initialModel?.aspectRatios.some((item) => item.value === '16:9')
+    setRatio(sceneSettings?.aspectRatio || (initialModel?.aspectRatios.some((item) => item.value === '16:9')
       ? '16:9'
-      : initialModel?.defaultAspectRatio || '');
-    setPrompt(variant?.prompt || asset.prompt || '');
+      : initialModel?.defaultAspectRatio || ''));
+    setPrompt(initialPrompt ?? (variant?.prompt || asset.prompt || ''));
     setTemplateId('');
-    const base = asset.imageUrl ? [asset.imageUrl] : [];
+    const base = sceneReferences ?? (asset.imageUrl ? [asset.imageUrl] : []);
     setReferences(base);
     setError('');
     // lastImageModelId 故意不进依赖：切换模型时写入它会触发重置，把正在编辑的提示词冲掉
@@ -90,12 +120,12 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
 
   // 换模型后把分辨率和宽高比对齐到该模型支持的档位
   useEffect(() => {
-    if (!model) return;
+    if (!model || !modelId) return;
     if (size && resolutions.some((item) => item.value === size)) return;
     setSize(model.defaultResolution);
   }, [model, resolutions, size]);
   useEffect(() => {
-    if (!model) return;
+    if (!model || !modelId) return;
     if (ratio && model.aspectRatios.some((item) => item.value === ratio)) return;
     // 没有可用比例时优先补 16:9（素材图的默认出图比例），不支持再退回模型默认
     setRatio(model.aspectRatios.some((item) => item.value === '16:9') ? '16:9' : model.defaultAspectRatio);
@@ -153,6 +183,12 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
       setError(t('dramaStudio.regenNeedModel'));
       return;
     }
+    if (sceneId && onRegenerateScene) {
+      const problem = onRegenerateScene({ prompt: prompt.trim(), modelId: model.id, options, size, aspectRatio: ratio, references });
+      if (problem) { setError(problem); return; }
+      onClose();
+      return;
+    }
     // 点生成就把改过的提示词落盘：下次打开弹窗/素材详情看到的都是改后的版本
     saveDramaAssetPrompt(projectId, assetId, variant?.id, prompt);
     const added = enqueueDramaTasks([{
@@ -187,13 +223,13 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
   return createPortal(
     <div className="fixed inset-0 z-[170] flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm sm:p-6"
       role="presentation" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t('dramaStudio.regenTitle')}
+      <div role="dialog" aria-modal="true" aria-label={sceneId ? '修改分镜图并重新生成' : t('dramaStudio.regenTitle')}
         onClick={(event) => event.stopPropagation()}
         className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-border-dark bg-[#141019] text-text-dark shadow-[0_30px_90px_rgba(0,0,0,0.6)]">
         <header className="flex items-start gap-3 border-b border-border-dark px-5 py-4">
           <div className="min-w-0 flex-1">
             <h3 className="truncate text-base font-semibold">
-              {t('dramaStudio.regenTitle')}
+              {sceneId ? '修改分镜图并重新生成' : t('dramaStudio.regenTitle')}
               <span className="ml-2 text-xs font-normal text-text-muted">{variant ? `${asset.name} · ${variant.title}` : asset.name}</span>
             </h3>
           </div>
@@ -238,7 +274,7 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
           <section className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs text-text-muted">{t('dramaStudio.regenReferences')}</p>
-              {!!references.length && <button type="button" onClick={() => setReferences([])}
+              {!!references.length && <button type="button" onClick={() => removeReference()}
                 className="text-[11px] text-text-muted transition-colors hover:text-red-300 disabled:opacity-40">{t('dramaStudio.regenReferencesClear')}</button>}
             </div>
             <div className="rounded-xl border border-border-dark p-3">
@@ -246,7 +282,7 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
                 {references.map((url) => <div key={url} className="group relative h-16 w-24 overflow-hidden rounded-lg border border-border-dark">
                   <img src={resolveImageDisplayUrl(url)} alt="" className="h-full w-full object-cover" />
                   <button type="button" aria-label={t('dramaStudio.regenReferencesClear')}
-                    onClick={() => setReferences((current) => current.filter((item) => item !== url))}
+                    onClick={() => removeReference(references.indexOf(url))}
                     className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white/80 opacity-0 transition-opacity hover:text-white group-hover:opacity-100">
                     <X className="h-3 w-3" />
                   </button>
@@ -271,8 +307,9 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
                 className="shrink-0 text-[11px] text-accent/80 transition-colors hover:text-accent"
                 onClick={() => setPrompt(baseline)}>{t('dramaStudio.restoreAnalysisPrompt')}</button>}
             </div>
-            <UiTextArea rows={6} className="min-h-[140px] text-xs leading-5" value={prompt}
-              onChange={(event) => setPrompt(event.target.value)} />
+            <DramaPromptField rows={6} disabled={uploading} value={prompt} names={referenceMentions.map((item) => item.label)}
+              annotate={(text) => text} onChange={setPrompt} mentions={referenceMentions}
+              emptyHint="请先在上方添加参考图片" />
           </section>
 
           <section className="grid gap-3 sm:grid-cols-2">
@@ -292,7 +329,7 @@ export function DramaImageRegenDialog({ open, projectId, assetId, type, asset, v
         <footer className="flex items-center justify-end gap-3 border-t border-border-dark px-5 py-3">
           <div className="flex items-center gap-2">
             <UiButton onClick={onClose}>{t('dramaStudio.regenCancel')}</UiButton>
-            <UiButton variant="primary" className="gap-1" disabled={!model} onClick={submit}>
+            <UiButton variant="primary" className="gap-1" disabled={!model || uploading} onClick={submit}>
               <Sparkles className="h-3.5 w-3.5" />
               {t('dramaStudio.regenSubmit')}
             </UiButton>

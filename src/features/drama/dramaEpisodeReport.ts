@@ -14,7 +14,7 @@ export function appendEpisodeMessage(history: History, episodeId: string | undef
   details?: Pick<Message, 'sceneId' | 'videoDraft'>) {
   const message = { id: crypto.randomUUID(), episodeId, role, text, report, ...details, createdAt: new Date().toISOString() };
   const others = (history.assistantMessages ?? []).filter(item => item.episodeId !== episodeId);
-  return [...others, ...episodeMessages(history, episodeId).slice(-49), message];
+  return [...others, ...episodeMessages(history, episodeId).slice(-119), message];
 }
 
 export function assetReport(history: History, episodeId: string, title: string,

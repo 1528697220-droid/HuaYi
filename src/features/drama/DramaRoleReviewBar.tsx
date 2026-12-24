@@ -3,19 +3,22 @@ import { useTranslation } from 'react-i18next';
 import { Link2, UserRoundPlus } from 'lucide-react';
 import { UiButton, UiCheckbox } from '@/components/ui';
 import type { ScriptSegmentItem, StoryboardPromptSceneItem, SubjectAssetItem } from '@/features/canvas/domain/canvasNodes';
-import { reviewEpisodeRoles } from './dramaRoleReview';
+import { getRoleReviewSignature, reviewEpisodeRoles } from './dramaRoleReview';
 
-export function DramaRoleReviewBar({ episode, scenes, assets, busy, onRepair }: {
+export function DramaRoleReviewBar({ episode, scenes, assets, busy, dismissedSignature, onRepair, onDismiss }: {
   episode: ScriptSegmentItem;
   scenes: StoryboardPromptSceneItem[];
   assets: SubjectAssetItem[];
   busy: boolean;
+  dismissedSignature?: string;
   onRepair: (names: string[]) => void;
+  onDismiss: (signature: string) => void;
 }) {
   const { t } = useTranslation();
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const gaps = useMemo(() => reviewEpisodeRoles(episode.text, scenes, assets), [episode.text, scenes, assets]);
-  if (!gaps.length) return null;
+  const signature = useMemo(() => getRoleReviewSignature(gaps), [gaps]);
+  if (!gaps.length || dismissedSignature === signature) return null;
   const selected = gaps.filter(item => choices[`${item.existing}:${item.name}`] ?? !item.existing);
   const creating = selected.some(item => !item.existing);
   return <section className="mb-3 shrink-0 border-b border-border-dark pb-3" aria-label={t('dramaStudio.roleReview.title')}>
@@ -36,6 +39,9 @@ export function DramaRoleReviewBar({ episode, scenes, assets, busy, onRepair }: 
       <UiButton size="sm" className="gap-1.5" disabled={busy || !selected.length} onClick={() => onRepair(selected.map(item => item.name))}>
         {creating ? <UserRoundPlus className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
         {t(creating || !selected.length ? 'dramaStudio.roleReview.add' : 'dramaStudio.roleReview.link')}
+      </UiButton>
+      <UiButton size="sm" variant="ghost" disabled={busy} onClick={() => onDismiss(signature)}>
+        {t('common.cancel')}
       </UiButton>
     </div>
   </section>;

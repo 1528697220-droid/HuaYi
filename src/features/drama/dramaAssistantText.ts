@@ -23,16 +23,17 @@ export function cleanAssistantReply(raw: string) {
 
 export function assistantAnswer(raw: string) {
   const text = cleanAssistantReply(raw).replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/giu, '').trim();
-  if (!text.startsWith('{')) return { reply: text, draft: '' };
+  if (!text.startsWith('{')) return { reply: text, draft: '', memory: '' };
   try {
     const result = JSON.parse(text);
     const reply = typeof result.reply === 'string' ? cleanAssistantReply(result.reply) : '';
+    const memory = typeof result.memory === 'string' ? cleanAssistantReply(result.memory).slice(0, 800) : '';
     const rows = result.shots ?? (result.scenes?.length === 1 ? result.scenes[0]?.shots : undefined);
-    if (!Array.isArray(rows) || !rows.length) return { reply, draft: '' };
+    if (!Array.isArray(rows) || !rows.length) return { reply, draft: '', memory };
     if (!rows.every(row => typeof row === 'string' && !row.trim().includes('\n') && timing.test(row.trim()))) {
       throw new Error(i18n.t('dramaStudio.assistantNoPrompt'));
     }
-    return { reply, draft: rows.join('\n') as string };
+    return { reply, draft: rows.join('\n') as string, memory };
   } catch {
     throw new Error(i18n.t('dramaStudio.assistantNoPrompt'));
   }

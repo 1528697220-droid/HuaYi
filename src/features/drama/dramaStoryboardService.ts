@@ -6,7 +6,7 @@ import { isScriptSegmentNode, isStoryboardPromptNode } from '@/features/canvas/d
 import { canvasAiGateway } from '@/features/canvas/application/canvasServices';
 import { isUncertainJob } from '@/features/canvas/application/generationOutcome';
 import { normalizeDramaStylePrompt } from '@/features/canvas/application/workflowStyle';
-import { parseDramaDurationSeconds, checkVideoTiming, videoFrameIssue } from './dramaTimeline';
+import { parseDramaDurationSeconds, videoFrameIssue } from './dramaTimeline';
 import { editVideoText, missingDialogueLines } from './dramaDialogue';
 import { appendShots, fitShotTimeline, recoverDuplicateTail } from './dramaAssistantText';
 export { parseDramaDurationSeconds, missingDialogueLines };
@@ -53,15 +53,53 @@ export function patchScene(projectId: string, sceneId: string, patch: Partial<St
   });
 }
 
-export function addDramaStoryboardScene(projectId: string, segmentId: string) {
+function uniqueMediaVersions(
+  versions: DramaMediaVersion[],
+  mediaUrl: (version: DramaMediaVersion) => string | null | undefined,
+  limit: number,
+): DramaMediaVersion[] {
+  const seen = new Set<string>();
+  return versions.filter((version) => {
+    const url = mediaUrl(version);
+    if (!url || seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  }).slice(0, limit);
+}
+
+function prependMediaVersion(
+  version: DramaMediaVersion,
+  history: DramaMediaVersion[] | undefined,
+  current: DramaMediaVersion | undefined,
+  mediaUrl: (item: DramaMediaVersion) => string | null | undefined,
+  limit: number,
+): DramaMediaVersion[] {
+  const existing = history || [];
+  const currentUrl = current ? mediaUrl(current) : undefined;
+  const currentIsRecorded = Boolean(currentUrl && existing.some((item) => mediaUrl(item) === currentUrl));
+  return uniqueMediaVersions([
+    version,
+    ...(current && !currentIsRecorded ? [current] : []),
+    ...existing,
+  ], mediaUrl, limit);
+}
+
+export function addDramaStoryboardScene(projectId: string, segmentId: string, beforeSceneId?: string) {
   const { storyboard } = currentDrama(projectId);
   if (!storyboard) throw new Error(i18n.t('dramaStudio.missingStoryboardNodes'));
   const scene: StoryboardPromptSceneItem = {
     id: crypto.randomUUID(), segmentId, title: i18n.t('dramaStudio.newShot'), duration: '5', prompt: '', videoPrompt: '',
     shots: [], gridRows: 1, gridCols: 1, assetSelection: { roleNodeIds: [], roleAssetKeys: [], sceneNodeIds: [], propNodeIds: [], voiceNodeIds: [] },
   };
-  updateDramaNodes(projectId, (nodes) => nodes.map((node) => node.id === storyboard.id && isStoryboardPromptNode(node)
-    ? { ...node, data: { ...node.data, scenes: [...node.data.scenes, scene], hasManualScene: true } } : node));
+  updateDramaNodes(projectId, (nodes) => nodes.map((node) => {
+    if (node.id !== storyboard.id || !isStoryboardPromptNode(node)) return node;
+    const scenes = [...node.data.scenes];
+    const position = beforeSceneId === undefined ? scenes.length
+      : scenes.findIndex(item => item.segmentId === segmentId && item.id === beforeSceneId);
+    if (position < 0) return node;
+    scenes.splice(position, 0, scene);
+    return { ...node, data: { ...node.data, scenes, hasManualScene: true } };
+  }));
 }
 
 export function patchDramaEpisode(projectId: string, episodeId: string, patch: Partial<ScriptSegmentItem>) {
@@ -107,16 +145,10 @@ export function restoreDramaAnalysis(projectId: string, historyId: string) {
 
 export function restoreDramaSceneImage(projectId: string, sceneId: string, version: DramaMediaVersion) {
   if (!version.imageUrl) return;
-  const { storyboard } = currentDrama(projectId);
-  const current = storyboard?.data.scenes.find((scene) => scene.id === sceneId);
-  const history: DramaMediaVersion[] = [
-    { id: crypto.randomUUID(), imageUrl: version.imageUrl, previewImageUrl: version.previewImageUrl,
-      prompt: version.prompt, model: version.model, createdAt: version.createdAt },
-    ...(current?.imageUrl ? [{ id: crypto.randomUUID(), imageUrl: current.imageUrl, previewImageUrl: current.previewImageUrl,
-      prompt: current.prompt, createdAt: new Date().toISOString() }] : []),
-    ...(current?.imageHistory || []),
-  ].filter((item, index, list) => Boolean(item.imageUrl) && list.findIndex((other) => other.imageUrl === item.imageUrl) === index).slice(0, 30);
-  patchScene(projectId, sceneId, { imageUrl: version.imageUrl, previewImageUrl: version.previewImageUrl, imageHistory: history });
+  patchScene(projectId, sceneId, {
+    imageUrl: version.imageUrl,
+    previewImageUrl: version.previewImageUrl,
+  });
 }
 
 export function dramaShotImageInput(shot: StoryboardPromptSceneItem, assets: SubjectAssetItem[]) {
@@ -134,10 +166,13 @@ async function requestShotImage(projectId: string, sceneId: string, isActive: ()
   const { workflow, storyboard, assets } = currentDrama(projectId);
   const scene = storyboard?.data.scenes.find((item) => item.id === sceneId);
   if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
-  if (!scene.prompt.trim() && !(scene.shots || []).some((line) => line.trim())) throw new Error(i18n.t('dramaStudio.promptRequired'));
-  const { references, prompt } = dramaShotImageInput(scene, assets?.data.assetsList || []);
+  if (!queued?.prompt?.trim() && !scene.prompt.trim() && !(scene.shots || []).some((line) => line.trim())) throw new Error(i18n.t('dramaStudio.promptRequired'));
+  const defaults = dramaShotImageInput(scene, assets?.data.assetsList || []);
   const settings = queued ?? sceneImageSettings(scene, workflow);
   if (!settings.model) throw new Error(i18n.t('dramaStudio.chooseImageModel'));
+  const references = settings.referenceImages ?? defaults.references;
+  const prompt = settings.prompt ?? defaults.prompt;
+  if (!prompt.trim()) throw new Error(i18n.t('dramaStudio.promptRequired'));
   return requestDramaImageSource(projectId, prompt, references, undefined, {}, settings, isActive, remember);
 }
 
@@ -154,9 +189,14 @@ export async function generateDramaStoryboardImage(projectId: string, sceneId: s
   if (!latest) throw new Error(i18n.t('dramaStudio.sceneMissing'));
   patchScene(projectId, sceneId, {
     ...result.image,
-    imageHistory: [{ id: crypto.randomUUID(), ...result.image, prompt: result.prompt, model: result.model, createdAt: new Date().toISOString() },
-      ...(latest.imageHistory || []),
-      ...(latest.imageUrl ? [{ id: crypto.randomUUID(), imageUrl: latest.imageUrl, previewImageUrl: latest.previewImageUrl, prompt: latest.prompt, createdAt: new Date().toISOString() }] : [])].slice(0, 30),
+    imageHistory: prependMediaVersion(
+      { id: crypto.randomUUID(), ...result.image, prompt: result.prompt, model: result.model, createdAt: new Date().toISOString() },
+      latest.imageHistory,
+      latest.imageUrl ? { id: crypto.randomUUID(), imageUrl: latest.imageUrl, previewImageUrl: latest.previewImageUrl,
+        prompt: latest.prompt, createdAt: new Date().toISOString() } : undefined,
+      (item) => item.imageUrl,
+      30,
+    ),
   });
 }
 
@@ -164,6 +204,22 @@ export async function generateDramaStoryboardImage(projectId: string, sceneId: s
  * 把助手整理好的视频提示词写进某条分镜的视频提示词（replace 覆盖 / append 追加）。
  * 视频提示词的存储形态是 shots（一镜一行），这里统一走 editVideoText 回写 shots / dialogue。
  */
+export function applyDramaScenePrompt(projectId: string, sceneId: string, prompt: string, expected: string) {
+  const scene = currentDrama(projectId).storyboard?.data.scenes.find(item => item.id === sceneId);
+  if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
+  if (scene.prompt !== expected) throw new Error(i18n.t('dramaStudio.assistantSceneChanged'));
+  if (!prompt.trim()) throw new Error(i18n.t('dramaStudio.noFramePrompt'));
+  patchScene(projectId, sceneId, { prompt, promptBaseline: scene.promptBaseline ?? (expected.trim()
+    ? { prompt: expected, createdAt: new Date().toISOString() } : undefined) });
+}
+
+/** 视频提示词编辑前的分析稿底稿；已有底稿时不覆盖 */
+export function stampSceneVideoPromptBaseline(scene: StoryboardPromptSceneItem) {
+  if (scene.videoPromptBaseline) return scene.videoPromptBaseline;
+  const prompt = editableVideoPrompt(scene).trim();
+  return prompt ? { prompt, createdAt: new Date().toISOString() } : undefined;
+}
+
 export function applyDramaSceneVideoPrompt(projectId: string, sceneId: string, text: string, mode: 'replace' | 'append', expected?: string) {
   const { storyboard, workflow } = currentDrama(projectId);
   const scene = storyboard?.data.scenes.find((item) => item.id === sceneId);
@@ -177,7 +233,7 @@ export function applyDramaSceneVideoPrompt(projectId: string, sceneId: string, t
   const body = timed
     ? mode === 'append' && original ? appendShots(original, value, total) : fitShotTimeline(value, total)
     : mode === 'append' ? [original, value].filter(Boolean).join('\n') : value;
-  patchScene(projectId, sceneId, editVideoText(body));
+  patchScene(projectId, sceneId, { ...editVideoText(body), videoPromptBaseline: stampSceneVideoPromptBaseline(scene) });
 }
 
 export async function uploadDramaStoryboardImage(projectId: string, sceneId: string, file: DramaPickedImage, isActive: () => boolean) {
@@ -189,13 +245,15 @@ export async function uploadDramaStoryboardImage(projectId: string, sceneId: str
   if (!scene) throw new Error(i18n.t('dramaStudio.sceneMissing'));
   const image = await prepareNodeImageFromFile(file);
   if (!isActive()) return;
-  const imageHistory: DramaMediaVersion[] = [
+  const imageHistory = prependMediaVersion(
     { id: crypto.randomUUID(), ...image, prompt: scene.prompt, createdAt: new Date().toISOString() },
-    ...(scene.imageHistory || []),
-    ...(scene.imageUrl ? [{ id: crypto.randomUUID(), imageUrl: scene.imageUrl, previewImageUrl: scene.previewImageUrl,
-      prompt: scene.prompt, createdAt: new Date().toISOString() }] : []),
-  ].slice(0, 30);
-  patchScene(projectId, sceneId, { ...image, imageHistory });
+    scene.imageHistory,
+    scene.imageUrl ? { id: crypto.randomUUID(), imageUrl: scene.imageUrl, previewImageUrl: scene.previewImageUrl,
+      prompt: scene.prompt, createdAt: new Date().toISOString() } : undefined,
+    (item) => item.imageUrl,
+    30,
+  );
+  patchScene(projectId, sceneId, { ...image, imageHistory, useShotImageForVideo: true });
 }
 
 function videoModeParams(providerId: string, model: { id: string; defaultExtraParams?: Record<string, unknown> }, mode: string) {
@@ -291,8 +349,7 @@ export async function submitDramaSceneVideo(projectId: string, sceneId: string, 
   const modeOption = model.generationModes?.find((option) => option.value === mode);
   if (model.generationModes?.length && !modeOption) throw new Error(i18n.t('dramaStudio.invalidVideoMode'));
   const assetItems = assets?.data.assetsList || [];
-  const issue = checkVideoTiming(scene, model, durationInput);
-  if (issue) throw new Error(i18n.t(issue.key, issue.values));
+  const duration = durationInput ?? resolveDramaSceneDuration(scene, model.defaultDurationSeconds || 5);
   const { payloadPrompt, references, referenceAudios, imageNames, speakers, missingImages } = dramaVideoInput(
     scene, assetItems, mode, (model.inputLimits?.maxAudios ?? 0) > 0, workflow.stylePrompt, model.providerId);
   if (missingImages.length) throw new Error(i18n.t('dramaStudio.missingVideoImages', { names: missingImages.join('、') }));
@@ -307,7 +364,6 @@ export async function submitDramaSceneVideo(projectId: string, sceneId: string, 
   if (frameIssue) throw new Error(i18n.t(frameIssue));
   const providerApiKey = getProviderApiKey(settings.apiKeys, settings.customApiProviders, model.providerId);
   if (!providerApiKey) throw new Error(i18n.t('dramaWorkbench.preview.missingKey', { provider: model.providerId }));
-  const duration = resolveDramaSceneDuration(scene, model.defaultDurationSeconds || 5);
   const request = model.resolveRequest({ referenceImageCount: references.length, resolution });
   const isLibtv = model.providerId === 'libtv';
   const numbered = model.providerId === 'jik' && mode === 'universal_reference';
@@ -386,11 +442,16 @@ export async function pollDramaSceneVideo(projectId: string, sceneId: string, jo
   const { storyboard: latest } = currentDrama(projectId);
   const current = latest?.data.scenes.find((item) => item.id === sceneId);
   if (current?.videoJobId !== jobId) return 'stale';
-  const history: DramaMediaVersion[] = [
-    { id: crypto.randomUUID(), videoUrl, remoteVideoUrl: status.result.trim(), prompt: resolveDramaSceneVideoPrompt(current) || current.prompt, model: current.videoModel, createdAt: new Date().toISOString() },
-    ...(current.videoHistory || []),
-    ...(current.videoUrl ? [{ id: crypto.randomUUID(), videoUrl: current.videoUrl, remoteVideoUrl: current.remoteVideoUrl || (/^https?:\/\//i.test(current.videoUrl) ? current.videoUrl : undefined), prompt: resolveDramaSceneVideoPrompt(current) || current.prompt, model: current.videoModel, createdAt: new Date().toISOString() }] : []),
-  ].slice(0, 20);
+  const history = prependMediaVersion(
+    { id: crypto.randomUUID(), videoUrl, remoteVideoUrl: status.result.trim(), prompt: resolveDramaSceneVideoPrompt(current) || current.prompt,
+      model: current.videoModel, createdAt: new Date().toISOString() },
+    current.videoHistory,
+    current.videoUrl ? { id: crypto.randomUUID(), videoUrl: current.videoUrl,
+      remoteVideoUrl: current.remoteVideoUrl || (/^https?:\/\//i.test(current.videoUrl) ? current.videoUrl : undefined),
+      prompt: resolveDramaSceneVideoPrompt(current) || current.prompt, model: current.videoModel, createdAt: new Date().toISOString() } : undefined,
+    (item) => item.videoUrl,
+    20,
+  );
   patchScene(projectId, sceneId, { videoUrl, remoteVideoUrl: status.result.trim(), videoHistory: history, videoJobId: undefined,
     videoProviderId: undefined, videoError: null });
   return 'done';
@@ -398,17 +459,12 @@ export async function pollDramaSceneVideo(projectId: string, sceneId: string, jo
 
 export function restoreDramaSceneVideo(projectId: string, sceneId: string, version: DramaMediaVersion) {
   if (!version.videoUrl) return;
-  const { storyboard } = currentDrama(projectId);
-  const current = storyboard?.data.scenes.find((scene) => scene.id === sceneId);
-  // 回滚前把当前视频也收进历史，否则这次回滚会把还没入档的视频冲掉
-  const history: DramaMediaVersion[] = [
-    { id: crypto.randomUUID(), videoUrl: version.videoUrl, remoteVideoUrl: version.remoteVideoUrl, prompt: version.prompt, model: version.model, createdAt: version.createdAt },
-    ...(current?.videoUrl ? [{ id: crypto.randomUUID(), videoUrl: current.videoUrl,
-      remoteVideoUrl: current.remoteVideoUrl || (/^https?:\/\//i.test(current.videoUrl) ? current.videoUrl : undefined),
-      prompt: resolveDramaSceneVideoPrompt(current) || current.prompt, model: current.videoModel, createdAt: new Date().toISOString() }] : []),
-    ...(current?.videoHistory || []),
-  ].filter((item, index, list) => Boolean(item.videoUrl) && list.findIndex((other) => other.videoUrl === item.videoUrl) === index).slice(0, 20);
-  patchScene(projectId, sceneId, { videoUrl: version.videoUrl,
+  const prompt = (version.prompt || '').trim();
+  patchScene(projectId, sceneId, {
+    videoUrl: version.videoUrl,
     remoteVideoUrl: version.remoteVideoUrl || (/^https?:\/\//i.test(version.videoUrl) ? version.videoUrl : undefined),
-    videoHistory: history, videoError: null });
+    videoError: null,
+    // 恢复历史视频时一并还原生成该视频时的提示词；历史记录顺序保持不变
+    ...(prompt ? editVideoText(prompt) : {}),
+  });
 }

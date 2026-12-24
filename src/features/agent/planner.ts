@@ -9,10 +9,17 @@ import { canvasAiGateway } from '@/features/canvas/application/canvasServices';
 import { getProviderApiKey, useSettingsStore } from '@/stores/settingsStore';
 import type {
   AgentCanvasContext,
+  AgentConversationContext,
   AgentPlan,
   AgentPlanStep,
   AgentToolName,
 } from './types';
+import {
+  AGENT_WORKFLOW_GUIDE,
+  buildAgentToolGuide,
+  buildCanvasContextPrompt,
+  buildConversationPrompt,
+} from './agentKnowledge';
 import {
   getAgentNodeToolNames,
   isAgentNodeTool,
@@ -44,29 +51,29 @@ function resolveAgentTextModel(modelId?: string) {
   return { settings, model, apiKey };
 }
 
-function buildPlannerPrompt(
+export function buildPlannerPrompt(
   task: string,
   context: AgentCanvasContext,
-  skill: AgentSkillDefinition | null
+  skill: AgentSkillDefinition | null,
+  conversation?: AgentConversationContext
 ): string {
   const skillInstructions = skill
     ? `当前匹配 Skill：${skill.name}\n${skill.instructions}`
     : '当前没有匹配的专用 Skill，请根据通用画布工具规划任务。';
   return [
-    '你是华艺画布的工作流规划器。',
-    '请把用户任务拆解成最多 12 个可执行步骤，只能使用下列工具：',
-    `${[
-      'inspect_canvas',
-      ...getAgentNodeToolNames(),
-      'run_workflow',
-      'arrange_nodes',
-    ].join(', ')}。`,
+    '你是华艺画布的 AI 助手，负责理解用户的创作目标，基于真实画布状态回答咨询，并在需要时规划可执行的画布步骤。默认用简体中文，先理解上下文再行动。',
+    AGENT_WORKFLOW_GUIDE,
+    '可用工具（steps[].tool 只能使用下列名称）：\n' + buildAgentToolGuide(),
     '禁止删除、覆盖、清空画布、执行代码、访问文件系统、发送到 Photoshop 或输出任何 API Key。',
     '不要把连接节点规划成独立步骤。需要连接时，只能在创建新节点的 args.sourceNodeIds 中填写当前画布里已经存在的源节点 ID；新建节点会自动连接到这些源节点。',
-    '如果使用当前附件作为图片、视频或音频参考素材，请在对应创建步骤 args.attachmentIds 中填写附件 ID。',
-    '普通文件附件只能作为上下文，不得作为图片、视频或音频参考素材。',
-    '结果必须只返回 JSON，不要 Markdown，不要解释。格式：',
+    '如果使用当前附件作为图片、视频或音频参考素材，请在对应创建步骤 args.attachmentIds 中填写附件 ID。普通文件附件只能作为上下文，不得作为图片、视频或音频参考素材。',
+    buildConversationPrompt(conversation),
+    `用户当前任务：\n${task.trim()}`,
+    skillInstructions,
+    buildCanvasContextPrompt(context),
+    '结果必须只返回一个 JSON 对象，不要 Markdown，不要解释。格式：',
     JSON.stringify({
+      reply: '给用户的简短中文答复；只咨询不建节点时把答案写在这里',
       steps: [
         {
           id: 'step-1',
@@ -77,16 +84,14 @@ function buildPlannerPrompt(
         },
       ],
     }),
-    `用户任务：${task.trim()}`,
-    skillInstructions,
-    `当前画布上下文：${JSON.stringify(context)}`,
     '规则：',
-    '1. 需要生成内容时创建对应节点，并把具体提示词写入 args.prompt。',
-    '2. 如果要让新节点引用现有节点，在 args.sourceNodeIds 中填写当前画布上下文里已经存在的节点 ID。',
-    '3. 不要虚构未来节点 ID，不要引用尚未创建的节点 ID。',
-    '4. 生成节点创建完成后使用 run_workflow 执行；该工具只会运行本次计划新增的节点。',
-    '5. 不确定时优先生成最小可执行计划。',
-  ].join('\n\n');
+    '1. 需要创建或生成内容时规划创建步骤，把完整、具体可执行的提示词写入 args.prompt（或其他对应参数字段）。',
+    '2. 如果用户只是询问或确认画布内容、工作流、已有节点，或让你解释、给建议、列方案，不需要新增节点：steps 返回空数组 []，把回答写入 reply；回答必须基于上下文中真实的信息，不编造节点、参数或结果。',
+    '3. 连续对话：后一句可能是在修改/延续上一轮方案或补充条件。参考【对话记忆】【上一轮计划】和当前画布节点，弄清用户指代的“它/刚才/前面”是哪个节点或镜头；尽量复用已有节点 ID 作为 args.sourceNodeIds，不重复创建已存在且可复用的节点；Agent 不能修改已有节点，需要调整结果时创建新的下游节点并引用它。',
+    '4. 引用现有节点时必须在画布上下文的 nodes[].id 中真实存在；不要虚构未来节点 ID，不要引用尚未创建的节点 ID。',
+    '5. 生成节点创建完成后使用 run_workflow 执行；该工具只会运行本次计划新增的节点。大量图片、视频或音频生成要拆成独立步骤。',
+    '6. 不确定时优先生成最小可执行计划，最多 12 步；每个创建步骤只负责一个节点。reply 默认 1 至 2 句，说明将做什么或直接回答用户。',
+  ].filter(Boolean).join('\n\n');
 }
 
 function extractJsonObject(raw: string): unknown {
@@ -173,12 +178,18 @@ function validateAndNormalizePlan(
   };
 }
 
+export interface AgentPlanResult {
+  plan: AgentPlan | null;
+  reply: string;
+}
+
 export async function planAgentTask(
   task: string,
   context: AgentCanvasContext,
   modelId?: string,
-  selectedSkillId?: string
-): Promise<AgentPlan> {
+  selectedSkillId?: string,
+  conversation?: AgentConversationContext
+): Promise<AgentPlanResult> {
   const trimmedTask = task.trim();
   if (!trimmedTask) {
     throw new Error('请输入 Agent 任务。');
@@ -197,7 +208,7 @@ export async function planAgentTask(
 
   await canvasAiGateway.setApiKey(model.providerId, apiKey);
   const result = await canvasAiGateway.generateText({
-    prompt: buildPlannerPrompt(trimmedTask, context, skill),
+    prompt: buildPlannerPrompt(trimmedTask, context, skill, conversation),
     model: request.requestModel,
     size: '1K',
     aspectRatio: '1:1',
@@ -207,7 +218,18 @@ export async function planAgentTask(
   // Keep this local reference so the planner always reads the latest settings
   // snapshot before a request; the key itself is never put into the plan.
   void settings;
-  return validateAndNormalizePlan(trimmedTask, extractJsonObject(result), skill);
+  const parsed = extractJsonObject(result);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Agent 计划格式错误。');
+  }
+  const record = parsed as Record<string, unknown>;
+  const reply = typeof record.reply === 'string' ? record.reply.trim().slice(0, 1000) : '';
+  const rawSteps = record.steps;
+  if (rawSteps == null || (Array.isArray(rawSteps) && rawSteps.length === 0)) {
+    if (!reply) throw new Error('Agent 没有生成可执行步骤。');
+    return { plan: null, reply };
+  }
+  return { plan: validateAndNormalizePlan(trimmedTask, parsed, skill), reply };
 }
 
 export { MAX_AGENT_STEPS };

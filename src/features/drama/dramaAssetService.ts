@@ -102,6 +102,16 @@ export function applyDramaAssetImage(projectId: string, assetId: string, variant
   }));
 }
 
+export function restoreDramaAssetImage(projectId: string, assetId: string, variantId: string | undefined,
+  image: { imageUrl: string; previewImageUrl?: string | null }) {
+  getDramaAsset(projectId, assetId, variantId);
+  updateDramaAssets(projectId, (assets) => assets.map((asset, index) => {
+    if (dramaAssetId(asset, index) !== assetId) return asset;
+    if (!variantId) return { ...asset, ...image };
+    return { ...asset, variants: asset.variants?.map((variant) => variant.id === variantId ? { ...variant, ...image } : variant) };
+  }));
+}
+
 /**
  * 保存弹窗里改过的提示词：当前 prompt 立刻持久化，下次打开还是改动后的版本。
  * 第一次的提示词（分析产出）只作为底稿记录一次，后续改动不会覆盖它。

@@ -122,7 +122,7 @@ export function DramaPromptField({ value, names, annotate, rows, disabled, onCha
           return;
         }
         if ((event.key === 'Enter' || event.key === 'Tab') && candidates.length) { event.preventDefault(); applyMention(candidates[Math.min(active, candidates.length - 1)].label); return; }
-        if (event.key === 'Escape') { event.preventDefault(); setMention(null); }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setMention(null); }
       }}
       onBlur={event => { setMention(null); const normalized = annotate(event.target.value); if (normalized !== value) onChange(normalized); setDraft(null); }}
       onScroll={event => { if (mirror.current) mirror.current.scrollTop = event.currentTarget.scrollTop; }} />

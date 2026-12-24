@@ -56,7 +56,7 @@ export function resolveSceneVideo(scene: StoryboardPromptSceneItem, models: Vide
         selectedSize: model?.resolutions.find(item => item.value === size)?.value || model?.defaultResolution || defaults.selectedSize,
         selectedRatio: model?.aspectRatios.find(item => item.value === ratio)?.value || model?.defaultAspectRatio || defaults.selectedRatio,
       };
-  const duration = parseDramaDurationSeconds(scene.duration, model?.defaultDurationSeconds || 5);
+  const duration = Math.max(3, parseDramaDurationSeconds(scene.duration, model?.defaultDurationSeconds || 5));
   const request: SceneVideoRequest | undefined = model && options.selectedMode ? {
     sceneId: scene.id,
     video: { modelId: model.id, mode: options.selectedMode, size: options.selectedSize, ratio: options.selectedRatio, duration },

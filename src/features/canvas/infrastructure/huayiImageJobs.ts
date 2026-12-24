@@ -114,7 +114,10 @@ async function query(entry: Entry, id: string, key: string) {
   if (!response.ok) return retry(entry, id);
   const data = await response.json();
   if (data?.request_id !== id) return retry(entry, id);
-  if (data.status === 'failed') return stop(entry, id, i18n.t('ai.imageRejected'), false);
+  if (data.status === 'failed') {
+    const reason = typeof data.message === 'string' ? data.message.trim().slice(0, 120) : '';
+    return stop(entry, id, [reason, i18n.t('ai.imageRejected')].filter(Boolean).join('。'), false);
+  }
   if (['unknown', 'unavailable'].includes(data.status)) return stop(entry, id, i18n.t('ai.imageCheckLater'));
   if (['submitting', 'saving'].includes(data.status)) {
     entry.failures = 0;

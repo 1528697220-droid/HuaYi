@@ -338,8 +338,10 @@ export interface ScriptInputNodeData extends NodeDisplayData {
     aspectRatio: string;
     analyzedAt: string;
     instructions?: string;
-    /** 剧本分析「共享模版」内容；为空时按画布提示词库的角色/场景/道具规则走 */
+    /** 项目保存的自定义规则；旧项目也可能存有内置模板。 */
     analysisTemplate?: string;
+    analysisTemplateMode?: 'shared' | 'custom' | 'saved';
+    analysisTemplateDraft?: string;
     /** 剧本步骤里按集维护的文本（默认一集装满整个剧本） */
     scriptEpisodes?: DramaScriptEpisode[];
     /** 正片之前的设定段落（角色/场景/道具特征提示词），只用于素材提取，不算剧情 */
@@ -363,7 +365,11 @@ export interface ScriptInputNodeData extends NodeDisplayData {
     /** 分镜首帧图专用比例；为空时跟随画布全局比例 */
     storyboardImageAspectRatio?: string;
     episodeAnalysis?: Array<{ episodeId: string; added: number; skipped: number; role: number; scene: number; tool: number; wholeScript?: boolean }>;
+    /** 已取消的本集角色核对提示，按提示内容签名记录，内容变化后可重新显示。 */
+    roleReviewDismissals?: Array<{ episodeId: string; signature: string }>;
     assistantMessages?: Array<{ id: string; episodeId?: string; sceneId?: string; videoDraft?: string; report?: boolean; role: 'user' | 'assistant'; text: string; createdAt: string }>;
+    /** 漫剧 AI 助手按集保存的长期记忆（用户偏好、画风/时长约定、已确认设定）。 */
+    assistantMemories?: Array<{ episodeId?: string; summary: string; updatedAt: string }>;
     assistantModel?: string;
     composeJobs?: DramaComposeJobRecord[];
     nodeIds?: { episodes: string; assets: string; storyboard: string };
@@ -414,6 +420,8 @@ export interface StoryboardPromptSceneItem {
   /** 分析产出的第一版提示词，用于「恢复分析提示词」 */
   promptBaseline?: DramaPromptBaseline;
   videoPrompt?: string;
+  /** 分析产出的第一版视频提示词，用于视频区「恢复分析提示词」 */
+  videoPromptBaseline?: DramaPromptBaseline;
   /** 该镜头台词原文；与画面描述分开，避免台词被画进首帧图 */
   dialogue?: string;
   shots: string[];

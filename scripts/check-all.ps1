@@ -33,6 +33,7 @@ if (-not $Python) { exit 1 }
 $ok = $true
 $ok = (Run-Step "Video retry and recovery" { node scripts/check-video-recovery.mjs }) -and $ok
 $ok = (Run-Step "Drama assistant" { node scripts/check-drama-assistant.mjs }) -and $ok
+$ok = (Run-Step "Canvas agent" { node scripts/check-canvas-agent.mjs }) -and $ok
 $ok = (Run-Step "Storyboard prompts" { node scripts/check-storyboard-prompts.mjs }) -and $ok
 if (Test-Path '../*/done-hub-local/media888/core.mjs') {
   $ok = (Run-Step "Huayi video catalog and gateway" { node scripts/check-huayi-media.mjs }) -and $ok

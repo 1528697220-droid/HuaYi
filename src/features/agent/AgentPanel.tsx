@@ -47,17 +47,17 @@ import {
   NODE_CONTROL_MODEL_CHIP_CLASS,
 } from '@/features/canvas/ui/nodeControlStyles';
 import { NodeSimpleModelSelect } from '@/features/canvas/ui/NodeSimpleModelSelect';
-import { useCanvasStore } from '@/stores/canvasStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { executeAgentStep, type AgentMediaModelSelections } from './executor';
 import { planAgentTask } from './planner';
+import { buildCanvasContext } from './agentContext';
 import { getAgentSkills } from './skills/manjuWorkflow';
 import {
   createEmptyAgentProjectState,
-  summarizeCanvasNode,
   type AgentAttachment,
   type AgentAttachmentType,
+  type AgentConversationContext,
   type AgentGenerationMode,
   type AgentMessage,
   type AgentPlan,
@@ -95,26 +95,6 @@ function resolveStepStatusLabel(status: AgentPlanStep['status']): string {
     default:
       return '待确认';
   }
-}
-
-function buildCanvasContext(attachments: AgentAttachment[]) {
-  const canvas = useCanvasStore.getState();
-  return {
-    selectedNodeIds: canvas.selectedNodeIds,
-    nodes: canvas.nodes.map(summarizeCanvasNode),
-    edges: canvas.edges.map((edge) => ({
-      source: edge.source,
-      target: edge.target,
-    })),
-    attachments: attachments.map(({ id, name, type, mimeType, size, assetId }) => ({
-      id,
-      name,
-      type,
-      mimeType,
-      size,
-      assetId,
-    })),
-  };
 }
 
 function resolveAttachmentType(mimeType: string, fallback: AgentAttachmentType = 'file'): AgentAttachmentType {
@@ -481,24 +461,45 @@ export function AgentPanel({ open, onClose, onOpenFileManager }: AgentPanelProps
     setIsPlanning(true);
     setError(null);
     const userMessage = createMessage('user', trimmedTask);
+    const conversation: AgentConversationContext = {
+      messages: session.messages
+        .filter(message => message.content.trim())
+        .map(message => ({ role: message.role, content: message.content })),
+      plan: session.plan?.scope?.projectId === scope.projectId && session.plan?.scope?.canvasId === scope.canvasId
+        ? session.plan
+        : null,
+      previousConversations: session.conversationHistory.slice(0, 3).map(item => ({
+        title: item.title,
+        messages: item.messages.map(message => ({ role: message.role, content: message.content })),
+      })),
+    };
     updateSession((current) => ({
       ...current,
       messages: [...current.messages, userMessage].slice(-80),
-      plan: null,
     }));
     try {
-      const generated = await planAgentTask(
+      const { plan: generated, reply } = await planAgentTask(
         trimmedTask,
         buildCanvasContext(session.attachments),
         selectedModel.id,
-        session.skillId
+        session.skillId,
+        conversation
       );
       if (planningWatch.current !== unwatch || useProjectStore.getState().currentProjectId !== scope.projectId) return;
-      const plan = { ...generated, scope };
       setInterrupted(changed);
+      if (!generated) {
+        const answer = createMessage('assistant', reply || '本次不需要新增画布节点；如需我直接规划生成步骤，请说明要创建或生成的内容。');
+        updateSession((current) => ({
+          ...current,
+          messages: [...current.messages, answer].slice(-80),
+        }));
+        setTask('');
+        return;
+      }
+      const plan = { ...generated, scope };
       const assistantMessage = createMessage(
         'assistant',
-        `已生成 ${plan.steps.length} 步计划，请逐步确认执行。`
+        reply ? `${reply}\n已生成 ${plan.steps.length} 步计划，请逐步确认执行。` : `已生成 ${plan.steps.length} 步计划，请逐步确认执行。`
       );
       updateSession((current) => ({
         ...current,

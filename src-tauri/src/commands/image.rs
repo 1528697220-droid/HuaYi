@@ -1260,6 +1260,16 @@ pub async fn merge_storyboard_images(
     })
 }
 
+#[tauri::command]
+pub fn open_generated_media_folder(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = resolve_images_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建素材目录失败：{e}"))?;
+    app.opener()
+        .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|e| format!("打开素材目录失败：{e}"))
+}
+
 fn resolve_images_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let app_data_dir = app
         .path()

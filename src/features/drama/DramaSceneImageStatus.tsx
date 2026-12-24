@@ -26,24 +26,35 @@ export function DramaSceneImageStatus({ task, paused, hasImage }: {
       {t('dramaStudio.waitingImage')}
     </div>;
   }
-  const pending = task.status === 'pending';
   const unknown = task.status === 'unknown';
-  const failed = task.status === 'failed';
-  const label = unknown && task.imageReceipt ? task.error || t('ai.imageCheckLater')
+  const warning = unknown && task.imageReceipt ? task.error || t('ai.imageCheckLater')
     : unknown && task.imageIssue
     ? t(`dramaStudio.imageResult.${imageResultAvailable(task) || task.imageIssue === 'invalid' ? task.imageIssue : 'expired'}`)
     : unknown ? t('dramaStudio.imageUnconfirmed')
-    : failed ? t('dramaStudio.taskFailed')
-    : task.canceling ? t('dramaStudio.taskCanceling')
+    : task.status === 'failed' ? t('dramaStudio.taskFailed') : undefined;
+  return <DramaSceneTaskStatus task={task} paused={paused} placement={hasImage ? 'overlay' : 'center'} warning={warning}
+    runningLabel={task.imageIssue ? t('dramaStudio.imageResult.retrieving') : undefined} />;
+}
+
+// 视频在预览框内给原生播放控件留出空间，图片可直接叠在画面上。
+export function DramaSceneTaskStatus({ task, paused, placement, warning, runningLabel, idleLabel }: {
+  task?: DramaTask; paused: boolean; placement: 'overlay' | 'video-overlay' | 'center'; warning?: string; runningLabel?: string; idleLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const pending = task?.status === 'pending';
+  const running = task && ['running', 'submitted', 'generating'].includes(task.status);
+  const label = warning || (task?.canceling ? t('dramaStudio.taskCanceling')
     : pending ? t(paused ? 'dramaStudio.taskPaused' : 'dramaStudio.taskPending')
-    : t(task.imageIssue ? 'dramaStudio.imageResult.retrieving' : 'dramaStudio.taskRunning');
-  const Icon = unknown || failed ? CircleAlert : pending ? Clock3 : Loader2;
-  return <div role="status" className={`absolute inset-x-0 flex items-center justify-center gap-2 px-3 py-2 text-center text-xs ${
-    hasImage ? 'bottom-0 bg-black/75 text-white' : 'inset-y-0 text-text-muted'
-  }`}>
-    <Icon aria-hidden className={`h-4 w-4 shrink-0 ${unknown || failed ? 'text-amber-500' : pending ? '' : 'animate-spin'}`} />
+    : runningLabel || (running ? t('dramaStudio.taskRunning') : idleLabel || ''));
+  if (!label) return null;
+  const Icon = warning ? CircleAlert : pending ? Clock3 : running ? Loader2 : null;
+  const position = placement === 'center' ? 'absolute inset-0 text-text-muted'
+    : `absolute inset-x-0 ${placement === 'video-overlay' ? 'bottom-8' : 'bottom-0'} bg-black/75 text-white`;
+  const elapsedStart = task?.startedAt ?? task?.createdAt;
+  return <div role="status" className={`pointer-events-none flex items-center justify-center gap-2 px-3 py-2 text-center text-xs ${position}`}>
+    {Icon && <Icon aria-hidden className={`h-4 w-4 shrink-0 ${warning ? 'text-amber-500' : pending ? '' : 'animate-spin'}`} />}
     <span>{label}</span>
-    {!pending && !unknown && !failed && task.startedAt && <Elapsed start={task.startedAt} />}
+    {running && !warning && elapsedStart != null && <Elapsed start={elapsedStart} />}
   </div>;
 }
 

@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { DramaSceneVideoPrice } from './DramaSceneVideoPrice';
 import { DramaMediaHistory } from './DramaMediaHistory';
+import { DramaImageRegenDialog } from './DramaImageRegenDialog';
+import { selectedDramaReferenceImages } from './dramaReferenceAssets';
 import type { DramaImageOptions } from '@/features/canvas/domain/canvasNodes';
 import { Download, Film, ImagePlus, Pause, Play, Plus, RotateCcw, Trash2, Upload, ChevronDown, X, Clock3, ZoomIn } from 'lucide-react';
 import { UiButton, UiInput, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
@@ -21,7 +23,7 @@ import {
 } from '@/features/canvas/ui/nodeControlStyles';
 import type { ImageModelDefinition, TextModelDefinition, VideoModelDefinition } from '@/features/canvas/models/types';
 import { findAvailableMediaModel } from '@/features/canvas/models';
-import { addDramaStoryboardScene, restoreDramaAnalysis, restoreDramaSceneImage, restoreDramaSceneVideo, resolveDramaSceneVideoPrompt } from './dramaStoryboardService';
+import { addDramaStoryboardScene, restoreDramaAnalysis, restoreDramaSceneImage, restoreDramaSceneVideo, resolveDramaSceneVideoPrompt, stampSceneVideoPromptBaseline } from './dramaStoryboardService';
 import { resolveSceneVideo, resolveVideoOptions, sceneModelPatch, sceneVideoRatioPatch, sceneVideoSizePatch, type SceneVideoRequest } from './dramaSceneVideoSettings';
 import { getDramaWorkflowNodes, updateDramaNodes } from './dramaEditorService';
 import { DRAMA_STORYBOARD_RULE_PRESETS, matchDramaStoryboardRulePreset } from './dramaStoryboardRule';
@@ -46,7 +48,7 @@ import {
   sceneImageRatioPatch,
   sceneImageSizePatch,
 } from './dramaSceneImageSettings';
-import { DramaSceneImageError, DramaSceneImageStatus } from './DramaSceneImageStatus';
+import { DramaSceneImageError, DramaSceneImageStatus, DramaSceneTaskStatus } from './DramaSceneImageStatus';
 import { activeSceneVideoTasks } from './dramaVideoTasks';
 
 type ProjectPreset = { name: string; rule: string };
@@ -265,6 +267,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
   const [imagePicks, setImagePicks] = useState<string[]>([]);
   const [videoPicks, setVideoPicks] = useState<string[]>([]);
   const [pickerFor, setPickerFor] = useState('');
+  const [regenSceneId, setRegenSceneId] = useState('');
   /** 哪条分镜的「生成方式」下拉是展开的（同一时间只允许一个） */
   const [videoModeMenuFor, setVideoModeMenuFor] = useState('');
   /** 正在播放中的音色条目 id，用于切换播放/暂停图标 */
@@ -350,8 +353,6 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
     const videoGenerationError = videoError(settings);
     if (!videoModel || videoGenerationError) return videoGenerationError;
     if (!resolveDramaSceneVideoPrompt(scene)) return t('dramaStudio.promptRequired');
-    const issue = checkVideoTiming(scene, videoModel);
-    if (issue) return t(issue.key, issue.values);
     const { references, referenceAudios, missingImages } = inputs;
     if (missingImages.length) return t('dramaStudio.missingVideoImages', { names: missingImages.join('、') });
     if (videoModel.inputLimits?.maxImages !== undefined && references.length > videoModel.inputLimits.maxImages) {
@@ -543,12 +544,13 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
       const imageWorking = !!imageTask && isUnfinished(imageTask) && imageTask.status !== 'unknown';
       const unconfirmed = videoTask?.status === 'unknown' && (!scene.videoJobId || videoTask.receipt?.videoJobId === scene.videoJobId);
       const blocked = blockReasons.get(scene.id);
-      const repaired = blocked && recoverDuplicateTail(scene.shots || [], parseDramaDurationSeconds(scene.duration, 0));
+      const timingIssue = videoModel ? checkVideoTiming(scene, videoModel, sceneDurationSeconds) : undefined;
+      const timingWarning = timingIssue ? t(timingIssue.key, timingIssue.values) : '';
+      const repaired = (blocked || timingWarning) && recoverDuplicateTail(scene.shots || [], parseDramaDurationSeconds(scene.duration, 0));
+      const videoWorking = !unconfirmed && !!(videoTask || scene.videoJobId);
       const videoStatus = unconfirmed ? scene.videoError || t('dramaStudio.videoUnconfirmed')
-        : videoTask?.status === 'pending' ? t('dramaStudio.taskPending')
-        : videoTask?.status === 'generating' ? t('dramaStudio.videoGenerating')
-        : scene.videoJobId || videoTask ? t('dramaStudio.videoChecking')
-        : scene.videoError;
+        : videoTask?.status === 'failed' ? videoTask.error || t('dramaStudio.taskFailed')
+        : videoWorking ? undefined : scene.videoError;
       const owners = new Set(references.map(item => item.assetId));
       const voices = referenceOptions.filter(item => !item.variantId && owners.has(item.id) && item.type === 'role' && item.voiceUrl?.trim());
       /** 提示词里 @ 可引用的对象＝这一条分镜「主体参考」栏里的图片与音色 */
@@ -569,7 +571,16 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
         .filter(item => item.type === 'role' && !item.variantId)
         .map(item => `${item.title.split(' · ')[0]}音色`)
         .filter(name => !availableVoiceNames.has(name))));
-      return <UiPanel key={scene.id} className="drama-major-panel rounded-2xl p-5">
+      return <div key={scene.id}>
+      {index > 0 && currentEpisode && <div className="flex justify-center pb-2 -mt-2">
+        <button type="button" disabled={busy} title={t('dramaStudio.addShot')}
+          aria-label={`${t('dramaStudio.addShot')} (${index} / ${index + 1})`}
+          onClick={() => addDramaStoryboardScene(projectId, currentEpisode.id, scene.id)}
+          className="flex h-6 w-6 items-center justify-center rounded-full border border-border-dark bg-surface-dark text-text-muted transition-colors hover:border-accent hover:text-accent focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40">
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>}
+      <UiPanel className="drama-major-panel rounded-2xl p-5">
       <div className="mb-4 flex items-center gap-3"><span className="shrink-0 text-xs text-text-muted">{index + 1}</span>
         <UiInput className="!w-auto min-w-0 flex-1" aria-label={t('dramaStudio.shotTitle')} value={scene.title} disabled={busy} onChange={(event) => patchScene(scene.id, { title: event.target.value })} />
         <UiButton className="shrink-0" aria-label={t('dramaStudio.deleteShot')} disabled={busy || !!scene.videoJobId} onClick={() => updateDramaNodes(projectId, (nodes) => {
@@ -624,8 +635,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
                 {preview
                   ? <img src={resolveImageDisplayUrl(preview)} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
                   : <span className="h-6 w-6 shrink-0 rounded bg-bg-dark" />}
-                <span className="min-w-0 flex-1 truncate">{asset.type === 'scene' ? dramaReferenceMentionLabel(asset) : asset.title}</span>
-                <span className="shrink-0 text-[10px] text-text-muted">{asset.fallbackUrl ? t('dramaStudio.sceneFallback') : t(`dramaStudio.types.${asset.type}`)}</span>
+                <span className="min-w-0 flex-1 whitespace-normal break-words leading-4">{asset.type === 'scene' ? dramaReferenceMentionLabel(asset) : asset.title}</span>
               </label>;
             }) : <p className="p-2 text-[10px] text-text-muted">{t('dramaStudio.noReferenceAssets')}</p>}
           </div>}
@@ -681,6 +691,35 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
                 placeholder={t('dramaStudio.followImageModel')} models={imageModels} onChange={id => patchScene(scene.id, sceneImageModelPatch(id))} /></div>
             )}
             <div className="ml-auto" />
+            <UiButton className="shrink-0" title="修改分镜图并重新生成"
+              disabled={busy || imageWorking || imageTask?.status === 'unknown' || !imageModels.length}
+              onClick={() => setRegenSceneId(scene.id)}>修改重生</UiButton>
+            {regenSceneId === scene.id && <DramaImageRegenDialog open projectId={projectId} sceneId={scene.id}
+              assetId={scene.id} type="scene" asset={{ name: scene.title, type: 'scene', desc: '', prompt: scene.prompt, promptBaseline: scene.promptBaseline }}
+              imageModels={imageModels} defaultModelId={sceneImageModel?.id || imageModel?.id || ''}
+              sceneSettings={{ model: sceneImageModel?.id || imageModel?.id || '', size: sceneImage.size, aspectRatio: sceneImage.ratio, options: sceneImage.options }}
+              initialPrompt={scene.prompt.trim() ? annotateShot(scene.prompt) : scene.shots.join('\n')}
+              sceneReferences={[...new Set([scene.imageUrl, ...selectedDramaReferenceImages(scene, assets).map(item => item.imageUrl)]
+                .filter((url): url is string => !!url))]}
+              sceneMentions={mentionItems.filter(item => !('voice' in item))}
+              onClose={() => setRegenSceneId('')}
+              onRegenerateScene={({ prompt, modelId, size, aspectRatio, options, references: urls }) => {
+                const model = findAvailableMediaModel(imageModels, modelId);
+                const problem = imageError(model);
+                if (problem) return problem;
+                const limit = model?.inputLimits?.maxImages;
+                if (limit !== undefined && urls.length > limit) return t('dramaStudio.tooManyReferences', { count: limit });
+                if (busy || imageTask?.status === 'unknown') return t('dramaStudio.taskDuplicated');
+                const added = useDramaTaskQueue.getState().enqueue([{
+                  projectId, sceneId: scene.id, kind: 'sceneImage', label: `#${index + 1} ${scene.title} · 修改重生`,
+                  image: { model: modelId, size, aspectRatio, options, referenceImages: urls, prompt: [scene.title, prompt].filter(Boolean).join('\n') },
+                }]);
+                if (!added) return t('dramaStudio.taskDuplicated');
+                patchScene(scene.id, { prompt, imageModelOverride: modelId, imageSizeOverride: size,
+                  imageAspectRatioOverride: aspectRatio, imageOptionsOverride: options,
+                  promptBaseline: scene.promptBaseline ?? (scene.prompt.trim() ? { prompt: scene.prompt, createdAt: new Date().toISOString() } : undefined) });
+                return undefined;
+              }} />}
             <button type="button" disabled={busy || imageWorking} aria-label={t('dramaStudio.uploadStoryboardImage')} title={t('dramaStudio.uploadStoryboardImage')}
               className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-border-dark px-2 text-xs transition-colors hover:border-accent/60 hover:text-white disabled:pointer-events-none disabled:opacity-50"
               onClick={async () => {
@@ -756,9 +795,12 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
         </div>
         <div className="flex flex-col space-y-2 rounded-xl border border-border-dark p-3">
           <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-bg-dark">
-            {scene.videoUrl
-              ? <video src={resolveImageDisplayUrl(scene.videoUrl)} controls className="absolute inset-0 h-full w-full bg-black object-contain" />
-              : <div role="status" className={`absolute inset-0 flex items-center justify-center px-4 text-center text-xs ${unconfirmed ? 'text-amber-500' : 'text-text-muted'}`}>{videoStatus || t('dramaStudio.waitingVideo')}</div>}
+            {scene.videoUrl && <video src={resolveImageDisplayUrl(scene.videoUrl)} controls className="absolute inset-0 h-full w-full bg-black object-contain" />}
+            {(videoTask || scene.videoJobId || !scene.videoUrl || videoStatus) && <DramaSceneTaskStatus task={videoTask}
+              paused={paused} placement={scene.videoUrl ? 'video-overlay' : 'center'}
+              runningLabel={scene.videoJobId ? t('dramaStudio.videoGenerating') : undefined}
+              idleLabel={!videoTask && !scene.videoJobId && !videoStatus ? t('dramaStudio.waitingVideo') : undefined}
+              warning={videoStatus ?? undefined} />}
             <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/[0.55] px-1.5 py-0.5 text-[10px] text-white/85">{t('dramaStudio.shotVideoLabel')}</span>
             <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1">
               {scene.videoUrl && <SceneVideoPixelSize src={resolveImageDisplayUrl(scene.videoUrl)} />}
@@ -808,7 +850,7 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
               title={`${t('dramaStudio.duration')} ${sceneDurationSeconds}s / ${durationBounds.max}s`}>
               <Clock3 className="h-3 w-3 text-white/62" />
               <input type="range" min={durationBounds.min} max={durationBounds.max} step={durationBounds.step}
-                value={sceneDurationSeconds} disabled={busy || !videoModel}
+                value={Math.min(durationBounds.max, Math.max(durationBounds.min, sceneDurationSeconds))} disabled={busy || !videoModel}
                 aria-label={t('dramaStudio.duration')}
                 className="ai-video-duration-slider nodrag nowheel h-1 w-16 cursor-pointer accent-[rgb(50,101,188)] disabled:cursor-not-allowed disabled:opacity-50"
                 onChange={(event) => patchScene(scene.id, { duration: `${Number(event.target.value)}秒` })} />
@@ -841,20 +883,24 @@ export function DramaStoryboard({ projectId, currentEpisode, scenes, analysisHis
                 </UiButton>
               </div>
             )}
-            {videoStatus && scene.videoUrl && <span role="status" className={`w-full text-xs ${unconfirmed ? 'text-amber-500' : scene.videoError ? 'text-red-400' : 'text-text-muted'}`}>{videoStatus}</span>}
             <DramaMediaHistory kind="video" versions={scene.videoHistory} disabled={busy}
               onRestore={(version) => restoreDramaSceneVideo(projectId, scene.id, version)} />
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
+            {scene.videoPromptBaseline && scene.videoPromptBaseline.prompt.trim()
+              && scene.videoPromptBaseline.prompt.trim() !== editableVideoPrompt(scene).trim()
+              && <div className="flex justify-end"><button type="button" className="shrink-0 text-[11px] text-accent/80 transition-colors hover:text-accent"
+                onClick={() => patchScene(scene.id, editVideoText(scene.videoPromptBaseline!.prompt))}>{t('dramaStudio.restoreAnalysisPrompt')}</button></div>}
             <DramaPromptField fill rows={6} disabled={busy} value={editableVideoPrompt(scene)} names={shotNames} annotate={annotateShot}
-              mentions={mentionItems} unavailableNames={unavailableVoiceNames} emptyHint={t('dramaStudio.mentionEmpty')} onChange={text => patchScene(scene.id, editVideoText(text))} />
+              mentions={mentionItems} unavailableNames={unavailableVoiceNames} emptyHint={t('dramaStudio.mentionEmpty')} onChange={text => patchScene(scene.id, { ...editVideoText(text), videoPromptBaseline: stampSceneVideoPromptBaseline(scene) })} />
           </div>
           {blocked && !videoTask && !scene.videoJobId && <p role="status" className="text-xs text-amber-500">{blocked}</p>}
+          {!blocked && timingWarning && !videoTask && !scene.videoJobId && <p role="status" className="text-xs text-amber-500">{timingWarning}</p>}
           {repaired && !videoTask && !scene.videoJobId && <UiButton size="sm" className="self-start" disabled={busy}
             onClick={() => patchScene(scene.id, editVideoText(repaired))}>{t('dramaStudio.removeDuplicateTail')}</UiButton>}
         </div>
       </div>
-    </UiPanel>})}
+    </UiPanel></div>})}
 
     {visible.length === 0 && <p className="py-16 text-center text-text-muted">{t('dramaStudio.emptyShots')}</p>}
     {currentEpisode && <UiPanel className="drama-major-panel rounded-xl p-4"><h3 className="mb-3 text-sm font-semibold">{t('dramaStudio.analysisHistory')}</h3>

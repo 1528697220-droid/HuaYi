@@ -7,6 +7,9 @@ export type SceneImageSettings = {
   size: string;
   aspectRatio: string;
   options: DramaImageOptions;
+  /** 修改重生弹窗覆盖的提示词和参考图；普通生成时为空 */
+  prompt?: string;
+  referenceImages?: string[];
 };
 
 export function sceneImageSettings(scene: StoryboardPromptSceneItem, workflow: DramaWorkflow): SceneImageSettings {

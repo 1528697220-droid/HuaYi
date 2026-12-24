@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { DramaImageQuality } from './DramaImageQuality';
 import { DramaAssistant } from './DramaAssistant';
 import { DramaJikImagePrice } from './DramaJikImagePrice';
-import { ArrowLeft, Check, ChevronDown, FileUp, Layers, Loader2, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, FileUp, FolderOpen, Layers, Loader2, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { UiButton, UiInput, UiModal, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
 import { useProjectStore, type Project } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -81,9 +82,14 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
   const [textModel, setTextModel] = useState(input.data.model || textModels.find(item => item.id === lastTextModelId)?.id || textModels[0]?.id || '');
   const analysisModel = textModels.length ? getTextModel(textModel, customProviders, providerEnabled) : undefined;
   const libraryTemplate = useMemo(() => getDramaAssetTemplate(true), [aiWorkflowRules]);
-  const analysisTemplate = isPreviousPrompt('assets', workflow.analysisTemplate) ? libraryTemplate : workflow.analysisTemplate || '';
-  const usingSharedTemplate = !analysisTemplate.trim() || analysisTemplate.trim() === libraryTemplate.trim();
-  const [showAnalysisTemplate, setShowAnalysisTemplate] = useState(false);
+  const storedTemplate = workflow.analysisTemplate ?? '';
+  const savedTemplate = !workflow.analysisTemplateMode && (isPreviousPrompt('assets', storedTemplate)
+    || storedTemplate.trim() === libraryTemplate.trim()) ? '' : storedTemplate;
+  const templateMode = workflow.analysisTemplateMode ?? (savedTemplate.trim() ? 'saved' : 'shared');
+  const analysisTemplate = templateMode === 'shared' ? libraryTemplate
+    : templateMode === 'saved' ? savedTemplate : workflow.analysisTemplateDraft ?? '';
+  const canAnalyze = templateMode === 'shared' || (templateMode === 'saved' && !!analysisTemplate.trim());
+  const [showAnalysisTemplate, setShowAnalysisTemplate] = useState(templateMode !== 'shared');
   const [filter, setFilter] = useState('all');
   const [busy, setBusy] = useState(false);
   const [reviewedSegment, setReviewedSegment] = useState<string>();
@@ -231,17 +237,16 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
       commitDraft();
       result = await analyzeDramaEpisodeAssets(project.id, {
         episodeId: segmentId ?? episode.id, title: episode.title, text: episode.text, model: textModel,
-        template: analysisTemplate || undefined, instructions: analysisTemplate || workflow.instructions,
+        template: analysisTemplate || undefined, instructions: analysisTemplate,
         setup: workflow.setupScript,
       }, (message) => { if (mounted.current) setStatus(message); }, isActive);
       if (isActive()) setReviewedSegment(segmentId ?? episode.id);
     }, () => t('dramaStudio.episodeAnalyzed', { title: episode.title, added: result.added, skipped: result.skipped }));
   };
-  // 项目里还没存过共享模版时，默认带入画布提示词库的角色 / 场景 / 道具规则
-  useEffect(() => {
-    if (!analysisTemplate.trim() && libraryTemplate.trim()) patchDramaWorkflow(project.id, { analysisTemplate: libraryTemplate });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libraryTemplate, project.id]);
+  const selectTemplate = (mode: NonNullable<DramaWorkflow['analysisTemplateMode']>, draft = '') => {
+    patch({ analysisTemplateMode: mode, analysisTemplate: savedTemplate, analysisTemplateDraft: draft });
+    setShowAnalysisTemplate(true);
+  };
   const go = (step: DramaWorkflow['step']) => {
     if (running.current) return;
     setStatus('');
@@ -370,7 +375,10 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
         {DRAMA_ASSET_TYPES.map((type) => <UiButton key={type} {...shortcutProps(type)} onClick={() => jump(type)}>{t(`dramaStudio.types.${type}`)}</UiButton>)}
         <UiButton {...shortcutProps('storyboard')} onClick={() => go('storyboard')}>{t('dramaStudio.steps.storyboard')}</UiButton>
       </nav>
-      <div className="flex flex-1 items-center justify-end">
+      <div className="flex flex-1 items-center justify-end gap-2">
+        {isTauri() && <UiButton disabled={busy} title="打开本机生成素材文件夹"
+          onClick={() => void invoke('open_generated_media_folder').catch(reason => setError(reason instanceof Error ? reason.message : String(reason)))}
+          className="shrink-0 gap-2"><FolderOpen className="h-4 w-4" />打开资源库</UiButton>}
         <UiButton disabled={busy} onClick={onOpenCanvas} className="shrink-0 gap-2"><Layers className="h-4 w-4" />{t('dramaStudio.openCanvas')}</UiButton>
       </div>
     </header>
@@ -391,12 +399,19 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
           {activeSegment && workflowNodes.assets && activeStep !== 'compose'
             && (activeStep !== 'script' || assets.length || scenes.length || reviewedSegment === activeSegment.id) &&
             <DramaRoleReviewBar key={activeSegment.id} episode={activeSegment} scenes={scenes} assets={assets} busy={busy}
+              dismissedSignature={workflow.roleReviewDismissals?.find(item => item.episodeId === activeSegment.id)?.signature}
               onRepair={names => {
                 const { added, linked } = repairEpisodeRoles(project.id, activeSegment.id, names);
                 if (added && activeStep === 'assets') setFilter('role');
                 setError('');
                 setStatus(t('dramaStudio.roleReview.done', { added, linked }));
-              }} />}
+              }}
+              onDismiss={signature => patch({
+                roleReviewDismissals: [
+                  ...(workflow.roleReviewDismissals || []).filter(item => item.episodeId !== activeSegment.id),
+                  { episodeId: activeSegment.id, signature },
+                ],
+              })} />}
           {workflow.step === 'assets' && <>
             <h2 className="text-xl font-semibold">{t('dramaStudio.assetsTitle')}</h2>
             <UiPanel className="drama-major-panel rounded-2xl p-5"><h3 className="mb-4 text-sm font-semibold">{t('dramaStudio.globalSettings')}</h3>
@@ -475,35 +490,54 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
                 <div className="space-y-2 text-xs text-text-muted">
                   <span className="block">{t('dramaStudio.sharedTemplate')}</span>
                   <div className="flex items-center gap-2">
-                    <UiSelect className="h-9 min-w-0 flex-1" disabled={busy} value={usingSharedTemplate ? 'shared' : 'custom'}
+                    <UiSelect className="h-9 min-w-0 flex-1" disabled={busy} value={templateMode}
                       aria-label={t('dramaStudio.sharedTemplate')}
                       onChange={(event) => {
-                        if (event.target.value === 'shared') { patch({ analysisTemplate: libraryTemplate }); setShowAnalysisTemplate(false); }
-                        else setShowAnalysisTemplate(true);
+                        const mode = event.target.value as NonNullable<DramaWorkflow['analysisTemplateMode']>;
+                        if (mode === 'shared') {
+                          patch({ analysisTemplateMode: 'shared' });
+                          setShowAnalysisTemplate(false);
+                        } else if (mode === 'custom') {
+                          selectTemplate('custom', '');
+                        } else {
+                          patch({ analysisTemplateMode: 'saved' });
+                          setShowAnalysisTemplate(true);
+                        }
                       }}>
                       <option value="shared">{t('dramaStudio.sharedTemplateBuiltin')}</option>
                       <option value="custom">{t('dramaStudio.sharedTemplateCustom')}</option>
+                      {savedTemplate.trim() && <option value="saved">{t('dramaStudio.savedAssetTemplate')}</option>}
                     </UiSelect>
                     <UiButton className="shrink-0 gap-1" disabled={busy} aria-expanded={showAnalysisTemplate} onClick={() => setShowAnalysisTemplate((value) => !value)}>
                       {t('dramaStudio.more')}<ChevronDown className={`h-3 w-3 transition-transform ${showAnalysisTemplate ? 'rotate-180' : ''}`} />
                     </UiButton>
                     <UiButton size="sm" variant="ghost" className="shrink-0 gap-1" disabled={busy} title={t('dramaStudio.sharedTemplateHint')}
-                      onClick={() => { patch({ analysisTemplate: libraryTemplate }); setShowAnalysisTemplate(true); }}>
+                      onClick={() => { patch({ analysisTemplateMode: 'shared' }); setShowAnalysisTemplate(true); }}>
                       <RefreshCw className="h-3 w-3" />{t('dramaStudio.refresh')}
                     </UiButton>
                   </div>
                 </div>
                 <div className="flex h-full items-end justify-end">
-                  <UiButton variant="primary" className="h-9 shrink-0 px-4" disabled={busy || !activeScriptEpisode?.text.trim() || !analysisModel?.providerId} onClick={analyzeCurrentEpisode}>{t('dramaStudio.analyzeEpisode')}</UiButton>
+                  <UiButton variant="primary" className="h-9 shrink-0 px-4" disabled={busy || !canAnalyze || !activeScriptEpisode?.text.trim() || !analysisModel?.providerId} onClick={analyzeCurrentEpisode}>{t('dramaStudio.analyzeEpisode')}</UiButton>
                 </div>
               </div>
               {showAnalysisTemplate && <div className="space-y-2">
                 <UiTextArea rows={12} value={analysisTemplate} disabled={busy} aria-label={t('dramaStudio.sharedTemplateText')}
-                  className="text-[11px] leading-5" onChange={(event) => patch({ analysisTemplate: event.target.value })} />
+                  placeholder={templateMode === 'custom' ? t('dramaStudio.assetTemplatePlaceholder') : undefined}
+                  className="text-[11px] leading-5" onChange={(event) => selectTemplate('custom', event.target.value)} />
                 <div className="flex items-center justify-between gap-2">
-                  <UiButton size="sm" className="gap-1" disabled={busy} onClick={() => patch({ analysisTemplate: libraryTemplate })}>
-                    <RotateCcw className="h-3 w-3" />{t('dramaStudio.resetToLibrary')}
-                  </UiButton>
+                  <div className="flex items-center gap-2">
+                    <UiButton size="sm" className="gap-1" disabled={busy || templateMode !== 'custom' || !analysisTemplate.trim()} onClick={() => patch({
+                      analysisTemplate: analysisTemplate.trim(),
+                      analysisTemplateMode: 'saved',
+                      analysisTemplateDraft: '',
+                    })}>
+                      <Check className="h-3 w-3" />{t(templateMode === 'custom' && savedTemplate.trim() ? 'dramaStudio.replaceAssetTemplate' : 'dramaStudio.saveAssetTemplate')}
+                    </UiButton>
+                    <UiButton size="sm" variant="ghost" className="gap-1" disabled={busy} onClick={() => patch({ analysisTemplateMode: 'shared', analysisTemplateDraft: '' })}>
+                      <RotateCcw className="h-3 w-3" />{t('dramaStudio.resetToLibrary')}
+                    </UiButton>
+                  </div>
                   <span className="text-[10px] text-text-muted">{t('dramaStudio.sharedTemplateChars', { count: analysisTemplate.trim().length })}</span>
                 </div>
               </div>}
@@ -561,7 +595,7 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
                 label: sceneLabel(sceneId, 'video'),
               })));
               setError('');
-              setStatus(added ? t('dramaStudio.taskQueued', { count: added }) : t('dramaStudio.taskDuplicated'));
+              setStatus(added ? '' : t('dramaStudio.taskDuplicated'));
             }} />}
           {workflow.step === 'compose' && <DramaComposePanel key={activeScriptEpisode?.id} episodes={scriptEpisodes} episodeId={activeScriptEpisode?.id || ''}
             projectId={project.id} segmentId={segmentId} aspectRatio={workflow.storyboardImageAspectRatio || workflow.aspectRatio} {...composeStatus}
@@ -577,7 +611,7 @@ export function DramaProjectEditor({ project, onOpenCanvas, onCloseProject }: {
           <div className="flex justify-between gap-2"><span>{t('dramaStudio.reportSkipped')}</span><span>{report?.skipped ?? 0}</span></div>
         </div></UiPanel>
         <DramaAssistant key={historyId} episodeId={historyId} projectId={project.id} workflow={workflow} models={textModels} initialModel={textModel}
-          episode={activeScriptEpisode?.text || ''} scenes={scenes} busy={busy} isActive={isActive} onRegenerate={enqueueSceneImage} />
+          episode={activeScriptEpisode?.text || ''} scenes={scenes} busy={busy} isActive={isActive} />
       </aside>
       </div>
     </div>

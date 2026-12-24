@@ -258,7 +258,9 @@ export function syncDramaSegments(projectId: string, episodes: { id: string; tit
             ...workflow, scriptEpisodes: episodes, activeScriptEpisodeId: options.activeId,
             setupScript,
             episodeAnalysis: removed ? workflow.episodeAnalysis?.filter(r => r.episodeId !== removed) : workflow.episodeAnalysis,
+            roleReviewDismissals: removed ? workflow.roleReviewDismissals?.filter(item => item.episodeId !== removed) : workflow.roleReviewDismissals,
             assistantMessages: removed ? workflow.assistantMessages?.filter(m => m.episodeId !== removed) : workflow.assistantMessages,
+            assistantMemories: removed ? workflow.assistantMemories?.filter(m => m.episodeId !== removed) : workflow.assistantMemories,
             composeJobs: removed ? workflow.composeJobs?.filter((job) => job.episodeId !== removed) : workflow.composeJobs,
           },
         } };
@@ -387,9 +389,15 @@ export async function analyzeProjectStoryboard(projectId: string, episodeIds: st
       }
       if (node.id !== storyboard.id || !isStoryboardPromptNode(node)) return node;
       // 分析出的提示词留一份底稿，后续手动改动不会被当成「分析结果」
-      const stamped = scenes.map((scene) => ({ ...scene,
-        promptBaseline: scene.promptBaseline
-          ?? (scene.prompt.trim() ? { prompt: scene.prompt, createdAt: new Date().toISOString() } : undefined) }));
+      const stamped = scenes.map((scene) => {
+        const videoPrompt = (scene.shots || []).map((line) => line.trim()).filter(Boolean).join('\n')
+          || scene.videoPrompt?.trim() || '';
+        return { ...scene,
+          promptBaseline: scene.promptBaseline
+            ?? (scene.prompt.trim() ? { prompt: scene.prompt, createdAt: new Date().toISOString() } : undefined),
+          videoPromptBaseline: scene.videoPromptBaseline
+            ?? (videoPrompt ? { prompt: videoPrompt, createdAt: new Date().toISOString() } : undefined) };
+      });
       const merged = [...node.data.scenes.filter((scene) => scene.segmentId !== episode.id), ...stamped];
       merged.sort((a, b) => (order.get(a.segmentId || '') ?? Infinity) - (order.get(b.segmentId || '') ?? Infinity));
       const previous = node.data.scenes.filter((scene) => scene.segmentId === episode.id);

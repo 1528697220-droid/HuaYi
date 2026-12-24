@@ -15,7 +15,7 @@ const load = name => server.ssrLoadModule(`/src/${name}.ts`);
 try {
   const { DRAMA_STORYBOARD_RULE_PRESETS: rules } = await load('features/drama/dramaStoryboardRule');
   const { analyzeEpisodeStoryboard: analyze } = await load('features/project/dramaAnalysis');
-  const { checkVideoTiming } = await load('features/drama/dramaTimeline');
+  const { checkVideoDurationSupport, checkVideoTiming, resolveDurationBounds } = await load('features/drama/dramaTimeline');
   const { editVideoText, missingDialogueLines: missing } = await load('features/drama/dramaDialogue');
   const { editableVideoPrompt, dramaVideoInput } = await load('features/drama/dramaStoryboardService');
   const { buildStoryboardPromptGenerationPrompt: canvas } = await load('features/canvas/nodes/storyboardPromptUtils');
@@ -58,13 +58,18 @@ try {
     return json(row);
   }, {}, { ...episode, text: '正文。'.repeat(750) });
   assert.equal(calls, 2);
-  const model = { minDurationSeconds: 2, maxDurationSeconds: 8, durationStepSeconds: 2 };
-  assert.equal(checkVideoTiming(row, model), null);
+  const model = { minDurationSeconds: 4, maxDurationSeconds: 8, durationStepSeconds: 2 };
+  assert.deepEqual(resolveDurationBounds(model), { min: 3, max: 8, step: 1 });
+  assert.equal(checkVideoDurationSupport(row, model), null);
   assert.ok(checkVideoTiming(row, model, 4));
   assert.ok(checkVideoTiming(parsed[1], model));
-  assert.ok(checkVideoTiming({ ...row, duration: '5秒', shots: ['0-5s 动作'] }, model));
-  assert.equal(checkVideoTiming({ ...row, shots: ['旧版纯文本'] }, model), null);
-  console.log('OK: timing errors, cross-part continuity and submission bounds');
+  assert.ok(checkVideoDurationSupport({ ...row, duration: '5秒', shots: ['0-5s 动作'] }, model));
+  assert.equal(checkVideoTiming({ ...row, duration: '6秒', shots: ['0-6s 动作'] }, model), null);
+  assert.equal(checkVideoTiming({ ...row, duration: '6秒', shots: ['旧版纯文本'] }, model), null);
+  const shortened = { ...row, duration: '3秒', shots: ['0-6s 动作'] };
+  assert.equal(checkVideoTiming(shortened, model)?.key, 'dramaStudio.durationUnsupported');
+  assert.equal(checkVideoTiming({ ...shortened, duration: '4秒' }, model)?.key, 'dramaStudio.timelineMismatch');
+  console.log('OK: timing warnings, 3-second slider lower bound and submission without timeline blocking');
 
   const a = '@林昭说：{好。}';
   const b = '@苏音说：{好。}';

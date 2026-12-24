@@ -175,6 +175,7 @@ pub fn run() {
             image::load_image,
             image::load_image_source_as_data_url,
             image::persist_image_source,
+            image::open_generated_media_folder,
             image::persist_image_binary,
             image::prepare_image_source_for_photoshop,
             image::find_photoshop_executable,

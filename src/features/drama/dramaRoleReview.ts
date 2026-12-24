@@ -8,6 +8,28 @@ const quoted = /(\{[^{}\n]*\}|｛[^｛｝\n]*｝|“[^”\n]*”|「[^」\n]*」
 const nameOf = (asset: Asset) => asset.name.trim().replace(/^@+/, '');
 const sceneText = (scene: Scene) => [scene.prompt, scene.dialogue, scene.videoPrompt, ...(scene.shots || [])];
 
+export interface DramaRoleReviewGap {
+  name: string;
+  evidence: string;
+  existing: boolean;
+  count: number;
+}
+
+/** 用当前角色、证据和未关联分镜数标识一批提示；内容变化后不会沿用旧的忽略状态。 */
+export function getRoleReviewSignature(gaps: readonly DramaRoleReviewGap[]) {
+  return JSON.stringify(gaps.map(({ name, evidence, existing, count }) => ({
+    name,
+    evidence: evidence.trim().replace(/\s+/g, ' '),
+    existing,
+    count,
+  })).sort((a, b) => {
+    if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+    if (a.existing !== b.existing) return a.existing ? 1 : -1;
+    if (a.count !== b.count) return a.count - b.count;
+    return a.evidence < b.evidence ? -1 : a.evidence > b.evidence ? 1 : 0;
+  }));
+}
+
 /** 只看独立表演证据，不把正文里所有名词都当作角色。 */
 function collectCandidates(text: string, scenes: Scene[], roles: Set<string>) {
   const candidates = new Map<string, string>();
@@ -69,7 +91,7 @@ export function linkEpisodeRoles(scenes: Scene[], segmentId: string, assets: Ass
   });
 }
 
-export function reviewEpisodeRoles(text: string, scenes: Scene[], assets: Asset[]) {
+export function reviewEpisodeRoles(text: string, scenes: Scene[], assets: Asset[]): DramaRoleReviewGap[] {
   const roles = new Map<string, string>();
   assets.forEach((asset, index) => {
     if (asset.type === 'role') roles.set(nameOf(asset), dramaAssetId(asset, index));

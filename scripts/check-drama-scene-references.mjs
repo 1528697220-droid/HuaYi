@@ -118,19 +118,26 @@ try {
   await assert.rejects(submitDramaSceneVideo('p', 's', 'custom-huayi/test-video', mode, '720p', '9:16', 7, () => true), /Offline capture/);
   assert.deepEqual(calls.map(call => call.referenceImages), [images, images]);
   assert.deepEqual(calls[1].referenceAudios, ['a.wav', 'b.wav']);
+  assert.equal(calls[1].extraParams.duration, 7);
+  assert.equal(calls[1].extraParams.duration_seconds, 7);
   for (const call of calls) assert.doesNotMatch(call.prompt, /@定国公府/);
   const updateShot = value => useProjectStore.setState(state => ({
     currentProject: { ...state.currentProject, nodes: state.currentProject.nodes.map(node =>
       node.id === 'shots' ? { ...node, data: { scenes: [value] } } : node) },
   }));
   const submit = () => submitDramaSceneVideo('p', 's', 'custom-huayi/test-video', mode, '720p', '9:16', 7, () => true);
+  updateShot({ ...shot, duration: '3秒', shots: ['0-7s @定国公府 @福安堂内室，@顾昭使用@顾昭音色说：{祖母安好。}'] });
+  await assert.rejects(submitDramaSceneVideo('p', 's', 'custom-huayi/test-video', mode, '720p', '9:16', 3, () => true), /Offline capture/);
+  assert.equal(calls.at(-1).extraParams.duration, 3);
+  assert.equal(calls.at(-1).extraParams.duration_seconds, 3);
+  assert.match(calls.at(-1).prompt, /0-7s/);
   updateShot(framed);
   await assert.rejects(submit());
-  assert.equal(calls.length, 2, 'four images exceed the three-image model limit');
+  assert.equal(calls.length, 3, 'four images exceed the three-image model limit');
   updateShot(disabled);
   await assert.rejects(submit(), /Offline capture/);
-  assert.deepEqual(calls[2].referenceImages, images);
-  assert.deepEqual(calls[2].referenceAudios, ['a.wav', 'b.wav']);
+  assert.deepEqual(calls[3].referenceImages, images);
+  assert.deepEqual(calls[3].referenceAudios, ['a.wav', 'b.wav']);
   console.log('PASS offline Huayi image and video requests');
 } finally {
   await server.close();

@@ -52,7 +52,7 @@ export async function createDramaTextGenerator(modelId?: string, signal?: AbortS
   // 分镜/素材提取是规则驱动的结构化输出，关掉思考后同一集从 ~180s 降到 ~10s。
   // max_tokens 给足，避免长分镜 JSON 被截断成半截对象。
   const extraParams = assistant && /deepseek-v4/i.test(request.requestModel) && model.providerId === 'custom-huayi'
-    ? { ...baseExtraParams, thinking: { type: 'disabled' }, max_tokens: 2400 }
+    ? { ...baseExtraParams, thinking: { type: 'disabled' }, max_tokens: 3200 }
     : model.providerId === 'runninghub'
     ? { ...baseExtraParams, thinking: { type: 'disabled' }, max_tokens: 8000 }
     : baseExtraParams;
@@ -155,6 +155,7 @@ export function storyboardContext(assets: SubjectAssetItem[], options: { rule?: 
     : '【可用音色】无。不要写音色引用。';
   const context = [
       rule,
+      '【视频提示词开头】shots第一行必须先交代环境与人物站位：写明具体场景和空间层次，再明确每个人物在画面中的位置（左/右、前/后、远近、朝向及彼此关系），然后再写起势动作；不能只写景别或人物动作。单人镜头也要写人物与环境或关键物的位置关系；无人物空镜只写环境。优先使用【素材名称】中的原名作@引用，不虚构人物或剧情。',
       rule.includes('【单镜时长】') ? `【单镜时长】${shotSeconds}秒` : '',
       preset === 'custom' && rule.includes('【视频参数】') ? `【视频参数】单镜头时长参考：${shotSeconds}秒` : '',
       options.style?.trim() ? `【画风】${options.style.trim()}` : '',

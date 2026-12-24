@@ -1,15 +1,15 @@
 import { episodeMessages } from './dramaEpisodeReport';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Copy, MessageSquareText, Plus, RefreshCw, Replace, Send } from 'lucide-react';
+import { ChevronDown, Copy, MessageSquareText, Replace, Send } from 'lucide-react';
 import { UiButton, UiPanel, UiSelect, UiTextArea } from '@/components/ui';
 import type { StoryboardPromptSceneItem } from '@/features/canvas/domain/canvasNodes';
 import { ProviderModelSelect, type ProviderModelOption } from '@/features/canvas/ui/ProviderModelSelect';
-import { askDramaAssistant, extractDramaSceneVideoPrompt } from './dramaAssistantService';
+import { askDramaAssistant, extractDramaSceneVideoPrompt, rewriteSceneFrame } from './dramaAssistantService';
 import { cleanAssistantReply } from './dramaAssistantText';
 import { patchDramaWorkflow, type DramaWorkflow } from './dramaEditorService';
 import { humanizeDramaError } from './dramaErrorMessage';
-import { applyDramaSceneVideoPrompt, editableVideoPrompt } from './dramaStoryboardService';
+import { applyDramaScenePrompt, applyDramaSceneVideoPrompt, editableVideoPrompt } from './dramaStoryboardService';
 
 interface Props {
   projectId: string;
@@ -20,11 +20,10 @@ interface Props {
   models: ProviderModelOption[];
   initialModel: string;
   isActive: () => boolean;
-  onRegenerate: (sceneId: string) => boolean;
   busy: boolean;
 }
 
-export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes, models, initialModel, isActive, onRegenerate, busy }: Props) {
+export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes, models, initialModel, isActive, busy }: Props) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
@@ -32,7 +31,7 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
   const [targetId, setTargetId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [applying, setApplying] = useState<{ id: string; mode: 'replace' | 'append' } | null>(null);
+  const [applying, setApplying] = useState<{ id: string; mode: 'replace' | 'frame' } | null>(null);
   const sending = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const model = models.find(item => item.id === (workflow.assistantModel || initialModel))?.id || models[0]?.id || '';
@@ -80,7 +79,29 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
       if (isActive()) setWaiting(false);
     }
   };
-  const apply = async (messageId: string, text: string, mode: 'replace' | 'append') => {
+  const applyScenePrompt = async (messageId: string, text: string) => {
+    if (!target || !isActive() || applying) return;
+    const message = messages.find(item => item.id === messageId);
+    if (!message || (message.sceneId && message.sceneId !== target.id)) return;
+    setApplying({ id: messageId, mode: 'frame' });
+    setError('');
+    try {
+      if (!model) throw new Error(t('dramaWorkbench.preview.noModel'));
+      const prompt = [text, message.videoDraft].filter(Boolean).join('\n').trim();
+      if (!prompt) throw new Error(t('dramaStudio.assistantNoPrompt'));
+      const currentScene = scenes.find(scene => scene.id === target.id);
+      if (!currentScene) throw new Error(t('dramaStudio.sceneMissing'));
+      const rewritten = await rewriteSceneFrame(projectId, target.id, model, prompt, isActive);
+      if (!rewritten || !isActive()) return;
+      applyDramaScenePrompt(projectId, target.id, rewritten, currentScene.prompt);
+      setNotice(t('dramaStudio.frameApplied', { title }));
+    } catch (cause) {
+      if (isActive()) setError(humanizeDramaError(cause instanceof Error ? cause.message : String(cause)));
+    } finally {
+      if (isActive()) setApplying(null);
+    }
+  };
+  const apply = async (messageId: string, text: string, mode: 'replace') => {
     if (!target || !isActive() || applying) return;
     const message = messages.find(item => item.id === messageId);
     if (!message || (message.sceneId && message.sceneId !== target.id)) return;
@@ -134,14 +155,11 @@ export function DramaAssistant({ projectId, workflow, episode, episodeId, scenes
             <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{message.videoDraft}</p>
           </details>}
           {message.role === 'assistant' && <div className="mt-2 flex flex-wrap gap-1 border-t border-border-dark pt-2">
-            {target && !message.report && message.text && (!message.sceneId || (message.sceneId === target.id && message.videoDraft)) && <>
+            {target && !message.report && message.text && (!message.sceneId || message.sceneId === target.id) && <>
+              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void applyScenePrompt(message.id, message.text)}>
+                <Replace size={11} />{t(applying?.id === message.id && applying.mode === 'frame' ? 'dramaStudio.rewritingFrame' : 'dramaStudio.assistantRewrite')}</button>
               <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'replace')}>
                 <Replace size={11} />{t(applying?.id === message.id && applying.mode === 'replace' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyReplace')}</button>
-              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => void apply(message.id, message.text, 'append')}>
-                <Plus size={11} />{t(applying?.id === message.id && applying.mode === 'append' ? 'dramaStudio.assistantExtracting' : 'dramaStudio.assistantApplyAppend')}</button>
-              <button type="button" className={action} disabled={busy || waiting || !!applying} onClick={() => {
-                if (isActive()) setNotice(onRegenerate(target.id) ? t('dramaStudio.assistantQueued', { title }) : t('dramaStudio.taskDuplicated'));
-              }}><RefreshCw size={11} />{t('dramaStudio.assistantRegenerate')}</button>
             </>}
             <button type="button" className={action} onClick={() => void copy(message.videoDraft || message.text)}><Copy size={11} />{t('nodeToolbar.copy')}</button>
           </div>}

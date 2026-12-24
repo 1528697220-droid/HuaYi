@@ -35,20 +35,28 @@ export function validDramaTimeline(lines: string[], duration: number, required =
 }
 
 export function resolveDurationBounds(model?: VideoModelDefinition) {
-  const min = model?.minDurationSeconds ?? 1;
-  const limit = Math.max(min, model?.maxDurationSeconds ?? model?.defaultDurationSeconds ?? 5);
-  const step = Math.max(0.1, model?.durationStepSeconds ?? 1);
-  const max = Number((min + Math.floor((limit - min) / step + 1e-7) * step).toFixed(2));
-  return { min, max, step };
+  const min = 3;
+  const max = Math.max(min, model?.maxDurationSeconds ?? model?.defaultDurationSeconds ?? 5);
+  // 漫剧工作台允许从 3 秒开始按整秒自由调整；模型自身步长只作为黄色兼容性提醒，不能限制滑块。
+  return { min, max, step: 1 };
 }
 
-export function checkVideoTiming(scene: StoryboardPromptSceneItem, model: VideoModelDefinition, requested?: number) {
-  const { min, max, step } = resolveDurationBounds(model);
-  const duration = parseDramaDurationSeconds(scene.duration, String(scene.duration ?? '').trim() ? 0 : model.defaultDurationSeconds || 5);
+export function checkVideoDurationSupport(scene: StoryboardPromptSceneItem, model: VideoModelDefinition) {
+  const duration = Math.max(3, parseDramaDurationSeconds(scene.duration, String(scene.duration ?? '').trim() ? 0 : model.defaultDurationSeconds || 5));
+  const min = model.minDurationSeconds ?? 3;
+  const max = Math.max(min, model.maxDurationSeconds ?? model.defaultDurationSeconds ?? 5);
+  const step = Math.max(0.1, model.durationStepSeconds ?? 1);
   const steps = (duration - min) / step;
   if (duration < min || duration > max || Math.abs(steps - Math.round(steps)) > 1e-6) {
     return { key: 'dramaStudio.durationUnsupported', values: { duration, min, max, step } };
   }
+  return null;
+}
+
+export function checkVideoTiming(scene: StoryboardPromptSceneItem, model: VideoModelDefinition, requested?: number) {
+  const supportIssue = checkVideoDurationSupport(scene, model);
+  if (supportIssue) return supportIssue;
+  const duration = Math.max(3, parseDramaDurationSeconds(scene.duration, String(scene.duration ?? '').trim() ? 0 : model.defaultDurationSeconds || 5));
   const lines = scene.shots?.some(s => s.trim()) ? scene.shots : (scene.videoPrompt || '').split('\n');
   if ((requested !== undefined && requested !== duration) || !validDramaTimeline(lines, duration)) {
     return { key: 'dramaStudio.timelineMismatch', values: { duration } };
